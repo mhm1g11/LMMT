@@ -1,0 +1,13 @@
+# Repository guidance
+
+- Preserve LMMT!.py, its assets and existing launch behavior.
+- Put v2 code under src/lmmt. UI uses PySide6; rendering uses pypdfium2;
+  PDF manipulation uses pypdf; image operations use Pillow.
+- Keep the document model independent of GUI and PDF libraries.
+- Treat original inputs and converted PDF representations as read-only.
+  Changes belong to immutable document snapshots; export writes a separate file.
+- Preserve IDs through edits, serialization and undo/redo.
+- Reuse conversion code; do not introduce a second divergent Office workflow.
+- No v2 GUI or advanced PDF editing in this foundation milestone.
+- Run: python -m unittest discover -s tests -v (with src on PYTHONPATH).
+- Use focused tests for state invariants. Never require Office or a GUI in model tests.

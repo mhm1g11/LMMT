@@ -1,0 +1,13 @@
+"""Export boundary; pypdf implementation deferred."""
+from pathlib import Path
+from typing import Protocol
+from lmmt.document import Document
+
+
+class Exporter(Protocol):
+    def export(self, document: Document, destination: Path) -> None:
+        """Write a new PDF in model order with rotations, preserving sources.
+
+        Reject unsupported annotations rather than silently discarding them.
+        """
+        ...

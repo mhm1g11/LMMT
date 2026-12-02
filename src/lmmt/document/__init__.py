@@ -1,0 +1,114 @@
+"""Immutable document snapshots with stable identity and no PDF dependencies."""
+from dataclasses import dataclass, field, replace, asdict
+from pathlib import Path
+from uuid import uuid4
+import json
+
+
+def new_id():
+    return str(uuid4())
+
+
+@dataclass(frozen=True)
+class SourceReference:
+    original_path: Path
+    pdf_path: Path
+    id: str = field(default_factory=new_id)
+
+    def __post_init__(self):
+        if not self.id:
+            raise ValueError("Source ID required")
+        for name in ("original_path", "pdf_path"):
+            object.__setattr__(self, name, Path(getattr(self, name)).resolve())
+
+
+@dataclass(frozen=True)
+class Annotation:
+    kind: str
+    payload_json: str = "{}"
+    id: str = field(default_factory=new_id)
+
+    def __post_init__(self):
+        if not self.id or not self.kind:
+            raise ValueError("Annotation ID and kind required")
+        json.loads(self.payload_json)
+
+
+@dataclass(frozen=True)
+class Page:
+    source_id: str
+    source_page_index: int
+    id: str = field(default_factory=new_id)
+    rotation: int = 0
+    annotations: tuple[Annotation, ...] = ()
+
+    def __post_init__(self):
+        if not self.id or not self.source_id:
+            raise ValueError("Page and source IDs required")
+        if type(self.source_page_index) is not int or self.source_page_index < 0:
+            raise ValueError("Page index must be a nonnegative integer")
+        if type(self.rotation) is not int or self.rotation % 90:
+            raise ValueError("Rotation must be an integer multiple of 90")
+        object.__setattr__(self, "rotation", self.rotation % 360)
+        object.__setattr__(self, "annotations", tuple(self.annotations))
+        if len({a.id for a in self.annotations}) != len(self.annotations):
+            raise ValueError("Duplicate annotation IDs")
+
+
+@dataclass(frozen=True)
+class Document:
+    sources: tuple[SourceReference, ...] = ()
+    pages: tuple[Page, ...] = ()
+    id: str = field(default_factory=new_id)
+
+    def __post_init__(self):
+        object.__setattr__(self, "sources", tuple(self.sources))
+        object.__setattr__(self, "pages", tuple(self.pages))
+        source_ids = {s.id for s in self.sources}
+        if not self.id or len(source_ids) != len(self.sources):
+            raise ValueError("Document ID required; source IDs must be unique")
+        if len({p.id for p in self.pages}) != len(self.pages):
+            raise ValueError("Page IDs must be unique")
+        if any(p.source_id not in source_ids for p in self.pages):
+            raise ValueError("Unknown source reference")
+
+    def add_source(self, source: SourceReference, page_count: int):
+        if type(page_count) is not int or page_count < 0:
+            raise ValueError("Page count must be a nonnegative integer")
+        return replace(self, sources=self.sources + (source,),
+                       pages=self.pages + tuple(Page(source.id, i) for i in range(page_count)))
+
+    def reorder(self, page_ids):
+        ids = tuple(page_ids)
+        lookup = {p.id: p for p in self.pages}
+        if len(ids) != len(lookup) or set(ids) != set(lookup):
+            raise ValueError("Order must contain each page ID exactly once")
+        return replace(self, pages=tuple(lookup[i] for i in ids))
+
+    def replace_page(self, page: Page):
+        if page.id not in {p.id for p in self.pages}:
+            raise KeyError(page.id)
+        return replace(self, pages=tuple(page if p.id == page.id else p for p in self.pages))
+
+    def rotate(self, page_id: str, degrees: int):
+        if type(degrees) is not int or degrees % 90:
+            raise ValueError("Rotation must be an integer multiple of 90")
+        for page in self.pages:
+            if page.id == page_id:
+                return self.replace_page(replace(page, rotation=page.rotation + degrees))
+        raise KeyError(page_id)
+
+    def to_dict(self):
+        data = asdict(self)
+        data["sources"] = [dict(id=s.id, original_path=str(s.original_path),
+                                pdf_path=str(s.pdf_path)) for s in self.sources]
+        return {"schema_version": 1, **data}
+
+    @classmethod
+    def from_dict(cls, data):
+        if data.get("schema_version") != 1:
+            raise ValueError("Unsupported document schema")
+        return cls(id=data["id"],
+                   sources=tuple(SourceReference(**s) for s in data["sources"]),
+                   pages=tuple(Page(**{**p, "annotations": tuple(Annotation(**a)
+                               for a in p["annotations"])}) for p in data["pages"]))

@@ -1,0 +1,16 @@
+# Development roadmap
+
+1. Foundation (this milestone): package boundaries, reused conversion, immutable
+   document state, stable IDs, JSON round trips, snapshot history and focused tests.
+2. Import/workspace service: validate page counts and encrypted documents, own
+   temporary files, cancellation and errors; integration tests for conversions.
+3. Rendering: pypdfium2 adapter, Pillow thumbnails, bounded cache and worker lifetime;
+   verify rotation and resource cleanup against fixture PDFs.
+4. PySide6 shell: document/controller wiring, page list, previews, import and reorder.
+   Keep the existing application usable throughout migration.
+5. Export: pypdf assembly, source-path protection, atomic output, page order/rotation
+   fixture tests and explicit unsupported-annotation errors.
+6. Editing: define annotation coordinates/schema, then selection and editing commands;
+   test exported appearance and undo/redo before exposing each feature.
+7. Release: bounded history, project portability, performance, accessibility,
+   packaging and migration. Retire duplicated legacy conversion only after approval.
