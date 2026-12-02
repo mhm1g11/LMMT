@@ -8,6 +8,6 @@
   Changes belong to immutable document snapshots; export writes a separate file.
 - Preserve IDs through edits, serialization and undo/redo.
 - Reuse conversion code; do not introduce a second divergent Office workflow.
-- No v2 GUI or advanced PDF editing in this foundation milestone.
+- The v2 GUI is a read-only browser. No page editing, reordering or annotation tools yet.
 - Run: python -m unittest discover -s tests -v (with src on PYTHONPATH).
 - Use focused tests for state invariants. Never require Office or a GUI in model tests.

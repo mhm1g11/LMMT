@@ -14,3 +14,7 @@
    test exported appearance and undo/redo before exposing each feature.
 7. Release: bounded history, project portability, performance, accessibility,
    packaging and migration. Retire duplicated legacy conversion only after approval.
+
+The first browser milestone now implements basic import/workspace management,
+PDFium rendering and a PySide6 shell (steps 2–4). Cancellation of active Office
+automation, password entry, advanced caching and editing remain future work.
