@@ -6,7 +6,7 @@ import re
 from dataclasses import replace
 from lmmt.document import Annotation
 
-KINDS = {"text", "image", "signature"}
+KINDS = {"text", "image", "signature", "highlight", "ink"}
 
 
 def element_data(annotation):
@@ -26,6 +26,9 @@ def element_data(annotation):
     for key in ("bold", "italic"):
         if key in data and type(data[key]) is not bool:
             raise ValueError(f"{key} must be a boolean")
+    if annotation.kind in ("text", "highlight", "ink"):
+        if not isinstance(data.get("color"), str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", data["color"]):
+            raise ValueError("Invalid annotation colour")
     if annotation.kind == "text":
         if not isinstance(data.get("text"), str) or not isinstance(data.get("font"), str):
             raise ValueError("Text and font must be strings")
@@ -35,6 +38,23 @@ def element_data(annotation):
             raise ValueError("Invalid text colour")
         if data.get("align") not in ("left", "center", "right"):
             raise ValueError("Invalid alignment")
+    elif annotation.kind in ("highlight", "ink"):
+        key, count = ("quads", 8) if annotation.kind == "highlight" else ("points", 2)
+        values = data.get(key)
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"Missing {key}")
+        for value in values:
+            if not isinstance(value, list) or len(value) != count or any(
+                type(v) not in (int,float) or not math.isfinite(v) for v in value):
+                raise ValueError(f"Invalid {key}")
+        if annotation.kind == "ink":
+            if len(values) < 2:
+                raise ValueError("Ink needs at least two points")
+            width = data.get("stroke_width")
+            if type(width) not in (int,float) or not math.isfinite(width) or not .1 <= width <= 100:
+                raise ValueError("Stroke width must be .1..100")
+        elif data.get("mode") not in ("text", "rectangle"):
+            raise ValueError("Invalid highlight mode")
     else:
         if not isinstance(data.get("image_base64"), str):
             raise ValueError("Missing image snapshot")
@@ -59,7 +79,20 @@ def update_element(document, page_id, element_id, **changes):
             for annotation in page.annotations:
                 if annotation.id == element_id:
                     data = element_data(annotation)
+                    old_stroke_width = data.get("stroke_width")
                     data.update(changes)
+                    if annotation.kind == "ink" and "stroke_width" in changes:
+                        # Rebase the local box, retaining every point in absolute PDF space.
+                        width = data["stroke_width"]
+                        if type(width) not in (int,float) or not math.isfinite(width) or not .1 <= width <= 100:
+                            raise ValueError("Stroke width must be .1..100")
+                        delta = (width-old_stroke_width)/2
+                        angle = math.radians(data["angle"])
+                        data["x"] -= (math.cos(angle)+math.sin(angle))*delta
+                        data["y"] += (math.cos(angle)-math.sin(angle))*delta
+                        data["width"] += 2*delta
+                        data["height"] += 2*delta
+                        data["points"] = [[x+delta,y+delta] for x,y in data["points"]]
                     annotation = replace(annotation, payload_json=json.dumps(data, ensure_ascii=False))
                     element_data(annotation)
                     found = True

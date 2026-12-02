@@ -49,13 +49,65 @@ change elements already in the document.
 The document JSON representation preserves all element data, but the application
 does not yet have a project save/open interface. Save PDF embeds elements into page
 content; reimporting that PDF treats them as source content, rather than editable
-LMMT elements. Highlighting, drawing and redaction are not implemented.
+LMMT elements. Highlighting and freehand drawing are described below. Redaction is not implemented.
 
 
 The left rail uses packaged monochrome Lucide SVGs with hover, pressed and active
-states. Unavailable Highlight, Free draw, Print and Save compressed actions are
-disabled. The thumbnail panel stays between 130 and 150 logical pixels, with centred
+states. Print and Save compressed remain disabled. Highlight and Free draw are enabled
+when a page preview is ready. The thumbnail panel stays between 130 and 150 logical pixels, with centred
 previews/page numbers; right-click for page organisation commands. Source names
 truncate in the list and show their full paths on hover. The UI requests Helvetica
 with Arial fallback. Vector icons and device-pixel-aware page rendering support
 high-DPI displays without changing saved PDF coordinates.
+
+
+## Highlight PDF text or a rectangle
+
+Click Highlight, then choose Text or Rectangle in the contextual bar. Colour and
+opacity settings apply to new highlights. In Text mode, drag from the first desired
+character to the last. Selection follows actual source-PDF character boxes and
+reading order, including multi-line selections; it is not an image-colouring proxy.
+Reverse-direction drags select the same range. Text extraction runs off the GUI
+thread and is cached in memory.
+
+Use Rectangle for scanned pages, images or any area without selectable PDF text.
+Drag opposite corners of the desired region. Text mode does not silently substitute
+a rectangle or perform OCR when no text is selectable. Highlights use translucent
+multiply blending so the underlying text remains readable.
+
+Highlight remains active for successive drags. Click the active icon again or press
+Esc to return to selection mode. Click an added highlight to select it; use its
+contextual colour/opacity controls to restyle it, or Delete/the trash icon to remove
+it. A multi-line highlight is one selectable annotation and one undo operation.
+
+## Draw freehand
+
+Click Free draw and drag on the page. Choose colour, stroke width (in PDF units)
+and opacity in the contextual bar. Lines have round caps/joins and are smoothed
+with cubic curves derived from the sampled pointer path. Each completed stroke
+is one annotation and one undo operation. A click makes a round dot.
+
+Free draw remains active for additional strokes. Click the icon again or press
+Esc to select an existing stroke. Its colour, width and opacity can then be edited
+in the contextual bar; Delete or the trash icon removes it. Highlights and ink have
+shape-aware selection without move/resize handles so text highlights keep their
+alignment with the underlying content. Changing ink width retains every point's
+PDF position and expands its bounds to avoid clipping.
+
+Esc cancels an unfinished gesture. Switching tools/pages or closing also cancels
+it. Ctrl+Z during a gesture cancels the draft without undoing a previously completed
+operation. Zoom and display scaling do not change stored annotation coordinates.
+
+## Vector annotation export
+
+Save PDF and Extract write highlights as native PDF Highlight annotations
+(QuadPoints) and freehand strokes as native Ink annotations (InkList), with colour,
+opacity and vector appearance streams. Curves remain vector paths; the original
+document is not rasterised. Source content/text remains searchable. PDF page
+rotation/cropping and persistent page IDs keep the markup aligned through page
+organisation and undo/redo.
+
+Native markup appears above page content, including inserted text/images; the
+preview uses the same layer order. Original PDF annotations remain part of the
+source document. Added LMMT markup retains its editable state in the document JSON
+representation; the application still has no project save/open interface.

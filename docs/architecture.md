@@ -167,8 +167,8 @@ existing pypdf-only export path.
 
 SignatureStore persists normalized PNG snapshots separately from session workspace
 files; see docs/editing.md for the platform location. Imported image/signature paths
-are also registered for export overwrite protection. No highlighting, drawing,
-redaction or editing of original PDF text/content is included.
+are also registered for export overwrite protection. Highlight and ink support is described below. Redaction and editing of original
+PDF text/content remain unimplemented.
 
 
 ## Usability redesign
@@ -193,8 +193,7 @@ Optional version-1 payload fields bold/italic (default false) and opacity (defau
 are backwards compatible with existing elements. Their types/ranges are validated.
 The shared painter applies them in interactive rendering, thumbnails and export.
 Context controls refresh only when selection/payload changes and use a fixed-height
-row, avoiding fit-to-page jumps when selection changes. Highlight/drawing settings
-have reserved disabled contextual groups; their rail actions, Print and Save
+row, avoiding fit-to-page jumps when selection changes. Highlight/drawing controls are now active as described below; Print and Save
 compressed remain disabled.
 
 ui.chrome provides Helvetica/Arial font fallback and a neutral shared stylesheet.
@@ -204,3 +203,53 @@ and renders at requested display scale. Preview raster jobs use physical pixel
 dimensions; QImages carry their device-pixel ratio while canvas geometry remains in
 logical units. DPR participates in preview/thumbnail cache keys and stale-result
 validation, supporting moves between displays without changing model coordinates.
+
+
+## Highlight and ink implementation
+
+Markup uses the existing immutable Annotation tuple on persistent Page IDs.
+Version-1 highlight payloads store a PDF-space anchor and local quad coordinates,
+colour, opacity, selection mode and selected source text. Ink stores a PDF-space
+anchor and local sampled points, colour, opacity and stroke_width. Geometry is
+expressed in unrotated PDF user units, never viewport/device pixels. Validation
+rejects invalid quad/point arrays, nonfinite coordinates and invalid stroke widths.
+
+rendering.pdfium.source_text extracts detached character text/loose boxes under
+the global PDFium lock in the preview worker. Its temporary page handle is set to
+canonical rotation zero before extraction so source /Rotate cannot reverse the
+reading order. No PDF is saved. A 16-page LRU cache retains only immutable Python
+data, not handles. Canvas selection maps both pointer endpoints through PageGeometry
+and selects a reading-order character range, merging neighbouring boxes on each
+line. Scans require explicit Rectangle mode; no OCR or fabricated text is used.
+The renderer now includes source PDF annotations when rasterising the base page.
+
+ui.canvas owns transient gesture/draft state. Draft paths do not alter Document.
+A completed drag emits one Annotation and is applied once through History.
+Esc, page/tool changes and close cancel drafts. Native markup items have path-aware
+hit regions, support selection/deletion/restyling and have no move/resize handles.
+Active tool defaults are separate from document edits; selected-markup properties
+use the usual editing command path. Widening ink rebases its local box while keeping
+its absolute PDF points fixed.
+
+Pure geometry helpers simplify final strokes with iterative RDP filtering in PDF
+units, then produce midpoint-quadratic smoothing as cubic Bezier commands. Live
+drafts skip simplification. The shared painter uses identical cubic geometry for
+interactive items and thumbnails, round caps/joins for ink, and multiply blending
+for highlights. Page/content overlays paint first and native markup second, matching
+PDF annotation layering. Markup payloads participate in thumbnail cache keys.
+
+export.markup writes native /Highlight (/QuadPoints) and /Ink (/InkList) dictionaries
+using pypdf. Each has a stable /NM ID, print flag, colour and opacity, and an /AP /N
+Form XObject containing only vector fill/stroke operators and ExtGState resources.
+Ink appearances use exact cubic paths; InkList contains a sampled smooth fallback
+for readers that regenerate appearances. Appearance coordinates and /Rect are
+derived from unrotated PDF geometry, so /Rotate and CropBox apply naturally.
+Native-only markup export does not require Qt painting. Duplicate output pages
+receive independent /Annots arrays to prevent cross-page annotation leakage.
+
+Regressions cover actual text ranges, reverse/multi-line selection, source-rotation
+reading order, scanned-page rectangle mode, gesture cancellation, selection/deletion,
+stroke restyling, snapshot/JSON persistence, native structure and rendered comparisons
+on eight source/model rotation combinations with offset crops. Original vector
+content and text remain intact. Print/compressed save remain disabled; redaction
+is not implemented.

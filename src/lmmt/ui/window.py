@@ -43,6 +43,10 @@ class MainWindow(QMainWindow):
         self.signature_store = SignatureStore()
         self.pending_asset = None
         self.edit_mode = "select"
+        self.tool_settings = {
+            "highlight": dict(color="#ffe066", opacity=.4, mode="text"),
+            "draw": dict(color="#30343a", stroke_width=2, opacity=1),
+        }
         self.workspace = Workspace()
         self.export_pool = QThreadPool(self)
         self.export_pool.setMaxThreadCount(1)
@@ -114,6 +118,7 @@ class MainWindow(QMainWindow):
         controls.setSpacing(5)
         self.context = ContextToolbar()
         self.context.changed.connect(self.change_selected_properties)
+        self.context.tool_changed.connect(self.change_markup_settings)
         self.context.delete_requested.connect(lambda: self.preview.delete_selected())
         controls.addWidget(self.context, 1)
         self.zoom = QComboBox()
@@ -124,6 +129,10 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.zoom)
         layout.addLayout(controls)
         self.preview = PageCanvas()
+        self.preview.markup_settings = self.tool_settings
+        self.preview.created.connect(self.add_markup)
+        self.preview.notice.connect(self.statusBar().showMessage)
+        self.preview.selection_mode_requested.connect(lambda: self.set_edit_mode("select"))
         self.preview.changed.connect(self.change_element)
         self.preview.delete_requested.connect(self.remove_element)
         self.preview.selection_changed.connect(self._update_context)
@@ -168,8 +177,8 @@ class MainWindow(QMainWindow):
             ("text", "type", "Add text", lambda: self.set_edit_mode("text")),
             ("image", "image-plus", "Add image", lambda: self.set_edit_mode("image")),
             ("signature", "signature", "Add signature", lambda: self.set_edit_mode("signature")),
-            ("highlight", "highlighter", "Highlight - not available yet", None),
-            ("draw", "pencil", "Free draw - not available yet", None),
+            ("highlight", "highlighter", "Highlight - drag over PDF text or choose Rectangle (Esc to select)", lambda: self.set_edit_mode("highlight")),
+            ("draw", "pencil", "Free draw - drag to draw (Esc to select)", lambda: self.set_edit_mode("draw")),
             None,
             ("undo", "undo-2", "Undo (Ctrl+Z)", self.undo),
             ("redo", "redo-2", "Redo (Ctrl+Shift+Z)", self.redo),
@@ -187,7 +196,7 @@ class MainWindow(QMainWindow):
             action.setToolTip(tooltip)
             action.setObjectName("tool_"+key)
             action.setEnabled(callback is not None)
-            if key in ("import", "text", "image", "signature"):
+            if key in ("import", "text", "image", "signature", "highlight", "draw"):
                 action.setCheckable(True)
                 action.setChecked(key == "import")
             if callback:
@@ -195,7 +204,7 @@ class MainWindow(QMainWindow):
             self.rail.addAction(action)
             self.rail_actions[key] = action
             self.rail.widgetForAction(action).setFixedSize(34, 34)
-        self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "image", "signature")}
+        self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "image", "signature", "highlight", "draw")}
         self.save_button = self.rail.widgetForAction(self.rail_actions["save"])
 
     def toggle_sources(self):
@@ -390,7 +399,10 @@ class MainWindow(QMainWindow):
                     from lmmt.editing.composite import composite_image
                     result = composite_image(result, geometry, page.annotations)
                 result.setDevicePixelRatio(dpr)
-                return (result, geometry) if kind == "preview" else result
+                if kind == "preview":
+                    from lmmt.rendering.pdfium import source_text
+                    return result, geometry, source_text(source.pdf_path, page.source_page_index)
+                return result
             finally:
                 image.close()
         task = Task((kind, key), render)
@@ -419,10 +431,11 @@ class MainWindow(QMainWindow):
                 self.preview.setText(f"Preview unavailable\n{error}")
                 self.preview.adjustSize()
             else:
-                bitmap, geometry = image
-                self.preview.set_page(bitmap, geometry, self.document.pages[row])
+                bitmap, geometry, text_map = image
+                self.preview.set_page(bitmap, geometry, self.document.pages[row], text_map)
                 self.preview.mode = self.edit_mode
                 self.preview.setEnabled(True)
+                self._update_controls()
         else:
             row = self._row_for_id(key[0])
             if row is None:
@@ -447,6 +460,7 @@ class MainWindow(QMainWindow):
             event.accept()
         else:
             self.closing = True
+            self.preview.cancel_gesture()
             self.pending.clear()
             self.setEnabled(False)
             self.statusBar().showMessage("Finishing active work and cleaning temporary files - ")
@@ -540,9 +554,12 @@ class MainWindow(QMainWindow):
         self._update_controls()
 
     def undo(self):
+        if self.preview.cancel_gesture():
+            return
         self._restore_history(False)
 
     def redo(self):
+        self.preview.cancel_gesture()
         self._restore_history(True)
 
     def _restore_history(self, redo):
@@ -691,11 +708,15 @@ class MainWindow(QMainWindow):
 
 
     def set_edit_mode(self, mode):
-        if mode not in ("select", "text", "image", "signature"):
+        if mode not in ("select", "text", "image", "signature", "highlight", "draw"):
             return
+        if mode in ("highlight","draw") and self.edit_mode == mode:
+            mode = "select"
+        self.preview.cancel_gesture()
         if mode == "select":
             self.edit_mode = "select"
             self.preview.mode = "select"
+            self.preview.viewport().unsetCursor()
             for button in self.mode_buttons.values():
                 button.setChecked(False)
             self.statusBar().showMessage("Drag selected elements to move; use the corner handle to resize")
@@ -706,6 +727,16 @@ class MainWindow(QMainWindow):
         self.edit_mode = mode
         for key, button in self.mode_buttons.items():
             button.setChecked(key == mode)
+        if mode in ("highlight","draw"):
+            self.preview.scene().clearSelection()
+            self.preview.mode = mode
+            self._markup_cursor()
+            self.preview.setFocus()
+            self._update_context()
+            self.statusBar().showMessage(
+                "Drag over PDF text; choose Rectangle for scans. Esc returns to selection."
+                if mode == "highlight" else "Drag to draw. Esc returns to selection.")
+            return
         try:
             if mode in ("image", "signature"):
                 path = None
@@ -787,11 +818,12 @@ class MainWindow(QMainWindow):
         row = self._row_for_id(self.preview.page_id)
         annotation = next((a for a in self.document.pages[row].annotations if a.id == element_id),
                           None) if row is not None else None
-        state = (self.preview.page_id, annotation, self.preview.geometry, self.edit_mode)
+        state = (self.preview.page_id, annotation, self.preview.geometry, self.edit_mode,
+                 tuple((tool,tuple(sorted(values.items()))) for tool,values in self.tool_settings.items()))
         if state != self._context_state:
             self._context_state = state
             self.context.refresh(annotation, element_data(annotation) if annotation else None,
-                                 self.preview.geometry, self.edit_mode)
+                                 self.preview.geometry, self.edit_mode, self.tool_settings)
 
     def change_selected_properties(self, changes):
         row = self._row_for_id(self.preview.page_id)
@@ -815,3 +847,19 @@ class MainWindow(QMainWindow):
         row = self._row_for_id(page_id)
         if row is not None and element_id in {a.id for a in self.document.pages[row].annotations}:
             self.apply_document(delete_element(self.document, page_id, element_id))
+
+
+    def _markup_cursor(self):
+        self.preview.viewport().setCursor(
+            Qt.CursorShape.IBeamCursor if self.edit_mode == "highlight"
+            and self.tool_settings["highlight"]["mode"] == "text" else Qt.CursorShape.CrossCursor)
+
+    def change_markup_settings(self, tool, changes):
+        self.tool_settings[tool].update(changes)
+        if self.edit_mode == tool:
+            self._markup_cursor()
+        self._update_context()
+
+    def add_markup(self, page_id, annotation):
+        if not self.closing and self._row_for_id(page_id) is not None:
+            self.apply_document(add_annotation(self.document, page_id, annotation))

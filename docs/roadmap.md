@@ -40,3 +40,10 @@ rail, collapsible imports, compact centred thumbnails, immediate centred inserti
 and selection-specific styling controls. High-DPI rendering and focus-sensitive
 Delete have regression coverage. Highlight, drawing, printing and compressed save
 are visible disabled placeholders rather than partially implemented actions.
+
+
+Highlight and freehand ink are now implemented with contextual controls, real
+PDF text selection, explicit scanned-page rectangles, PDF-coordinate gestures,
+shared undo/redo and native vector annotation export. Future work includes OCR,
+advanced text-layout selection, editing imported native annotations, printing,
+compressed save and project persistence. Redaction remains unimplemented.

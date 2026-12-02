@@ -1,14 +1,15 @@
 """Interactive PDF-coordinate overlay; the base page remains a cached raster preview."""
 import base64
 from PySide6.QtCore import Qt, QRectF, Signal, Slot
-from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QImage, QFont
+from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QImage, QFont, QPainterPathStroker
 from PySide6.QtWidgets import (
     QGraphicsView, QGraphicsScene, QGraphicsObject, QGraphicsItem, QDialog,
     QVBoxLayout, QHBoxLayout, QTextEdit, QFontComboBox, QDoubleSpinBox, QComboBox,
-    QPushButton, QColorDialog, QDialogButtonBox,
+    QPushButton, QColorDialog, QDialogButtonBox, QGraphicsPathItem,
 )
 from lmmt.editing.elements import element_data
-from lmmt.editing.painting import paint_element, text_document
+from lmmt.editing.painting import paint_element, text_document, markup_path, paint_order
+from lmmt.editing.markup import highlight_from_quads, selected_text_quads, ink_from_points
 
 
 class TextDialog(QDialog):
@@ -62,19 +63,22 @@ class ElementItem(QGraphicsObject):
         self.data = element_data(annotation)
         self.canvas = canvas
         self.document = text_document(self.data) if annotation.kind == "text" else None
+        self.is_markup = annotation.kind in ("highlight","ink")
         self.image = (QImage.fromData(base64.b64decode(self.data["image_base64"]))
-                      if annotation.kind != "text" else None)
+                      if annotation.kind in ("image","signature") else None)
         self.setPos(self.data["x"], -self.data["y"])
         self.setRotation(-self.data["angle"])
-        self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsMovable |
-                      QGraphicsItem.GraphicsItemFlag.ItemIsSelectable |
-                      QGraphicsItem.GraphicsItemFlag.ItemIsFocusable)
+        flags = QGraphicsItem.GraphicsItemFlag.ItemIsSelectable | QGraphicsItem.GraphicsItemFlag.ItemIsFocusable
+        if not self.is_markup:
+            flags |= QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+        self.setFlags(flags)
         self.setAcceptHoverEvents(True)
         self.resizing = False
         self.before = None
 
     def boundingRect(self):
-        return QRectF(0, 0, self.data["width"], self.data["height"]).adjusted(-2, -2, 2, 2)
+        margin = max(2, 3/max(.05,self.canvas.transform().m11())) if self.annotation.kind == "ink" else 2
+        return QRectF(0, 0, self.data["width"], self.data["height"]).adjusted(-margin,-margin,margin,margin)
 
     def paint(self, painter, option, widget=None):
         paint_element(painter, self.annotation.kind, self.data, self.document, self.image)
@@ -84,20 +88,31 @@ class ElementItem(QGraphicsObject):
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(QRectF(0, 0, self.data["width"], self.data["height"]))
-            painter.fillRect(self.handle_rect(), QColor("#3979ba"))
+            if not self.is_markup:
+                painter.fillRect(self.handle_rect(), QColor("#3979ba"))
+
+    def shape(self):
+        if not self.is_markup:
+            return super().shape()
+        path = markup_path(self.annotation.kind, self.data)
+        if self.annotation.kind == "ink":
+            stroker = QPainterPathStroker()
+            stroker.setWidth(max(self.data["stroke_width"], 6/max(.05,self.canvas.transform().m11())))
+            return stroker.createStroke(path)
+        return path
 
     def handle_rect(self):
         size = 8 / max(.05, self.canvas.transform().m11())
         return QRectF(self.data["width"]-size, self.data["height"]-size, size, size)
 
     def hoverMoveEvent(self, event):
-        self.setCursor(Qt.CursorShape.SizeFDiagCursor if self.isSelected()
+        self.setCursor(Qt.CursorShape.PointingHandCursor if self.is_markup else Qt.CursorShape.SizeFDiagCursor if self.isSelected()
                        and self.handle_rect().contains(event.pos()) else Qt.CursorShape.SizeAllCursor)
         super().hoverMoveEvent(event)
 
     def mousePressEvent(self, event):
         self.before = (self.pos().x(), self.pos().y(), self.data["width"], self.data["height"])
-        self.resizing = self.isSelected() and self.handle_rect().adjusted(-3, -3, 3, 3).contains(event.pos())
+        self.resizing = not self.is_markup and self.isSelected() and self.handle_rect().adjusted(-3, -3, 3, 3).contains(event.pos())
         if self.resizing:
             event.accept()
         else:
@@ -141,7 +156,19 @@ class ElementItem(QGraphicsObject):
             super().mouseDoubleClickEvent(event)
 
 
+class DraftMarkup(QGraphicsPathItem):
+    def paint(self, painter, option, widget=None):
+        painter.save()
+        if self.highlight:
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+        super().paint(painter, option, widget)
+        painter.restore()
+
+
 class PageCanvas(QGraphicsView):
+    created = Signal(str, object)
+    notice = Signal(str)
+    selection_mode_requested = Signal()
     selection_changed = Signal()
     changed = Signal(str, str, object)
     insert_requested = Signal(str, float, float)
@@ -163,6 +190,13 @@ class PageCanvas(QGraphicsView):
         self.elements = {}
         self.mode = "select"
         self.annotation_state = None
+        self.text_map = ()
+        self.markup_settings = {
+            "highlight": dict(color="#ffe066", opacity=.4, mode="text"),
+            "draw": dict(color="#30343a", stroke_width=2, opacity=1),
+        }
+        self.gesture = None
+        self.draft = None
         self.setText("Import files to begin")
 
     @Slot()
@@ -178,6 +212,8 @@ class PageCanvas(QGraphicsView):
         super().showEvent(event)
 
     def clear(self):
+        self.cancel_gesture()
+        self.text_map = ()
         self.scene().clear()
         self.elements = {}
         self.overlay = None
@@ -199,11 +235,12 @@ class PageCanvas(QGraphicsView):
     def adjustSize(self):
         pass  # The rendered page sets an exact widget size inside the outer scroll area.
 
-    def set_page(self, image, geometry, page):
+    def set_page(self, image, geometry, page, text_map=()):
         selected = self.selected_element_id() if self.page_id == page.id else None
         self.clear()
         self.page_id = page.id
         self.geometry = geometry
+        self.text_map = text_map
         self.base_pixmap = QPixmap.fromImage(image)
         w, h = geometry.size
         background = self.scene().addPixmap(self.base_pixmap)
@@ -232,7 +269,7 @@ class PageCanvas(QGraphicsView):
         self.overlay.setTransform(QTransform(*self.geometry.scene_matrix()))
         self.scene().addItem(self.overlay)
         self.elements = {}
-        for annotation in page.annotations:
+        for annotation in paint_order(page.annotations):
             try:
                 item = ElementItem(annotation, self, self.overlay)
             except ValueError:
@@ -251,13 +288,27 @@ class PageCanvas(QGraphicsView):
             self.delete_requested.emit(self.page_id, element_id)
 
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancel_gesture()
+            self.selection_mode_requested.emit()
+            event.accept()
+        elif event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()
             event.accept()
         else:
             super().keyPressEvent(event)
 
     def mousePressEvent(self, event):
+        if self.mode in ("highlight","draw") and self.geometry and event.button() == Qt.MouseButton.LeftButton:
+            scene = self.mapToScene(event.position().toPoint())
+            if not self.sceneRect().contains(scene):
+                return
+            point = self.geometry.to_pdf(scene.x(),scene.y())
+            self.gesture = dict(mode=self.mode, page_id=self.page_id, geometry=self.geometry,
+                                points=[point], settings=dict(self.markup_settings[self.mode]))
+            self._update_draft()
+            event.accept()
+            return
         if self.mode != "select" and self.geometry and event.button() == Qt.MouseButton.LeftButton:
             point = self.mapToScene(event.position().toPoint())
             w, h = self.geometry.size
@@ -272,3 +323,86 @@ class PageCanvas(QGraphicsView):
         dialog = TextDialog(data, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.changed.emit(page_id, element_id, dialog.properties())
+
+
+    def cancel_gesture(self):
+        active = self.gesture is not None
+        self.gesture = None
+        if self.draft is not None:
+            self.draft.setParentItem(None)
+            self.scene().removeItem(self.draft)
+            self.draft = None
+        return active
+
+    def _gesture_point(self, event):
+        point = self.mapToScene(event.position().toPoint())
+        w,h = self.geometry.size
+        return self.geometry.to_pdf(max(0,min(w,point.x())), max(0,min(h,point.y())))
+
+    def _gesture_annotation(self, final=False):
+        gesture = self.gesture
+        points, settings = gesture["points"], gesture["settings"]
+        if gesture["mode"] == "draw":
+            return ink_from_points(points, simplify=final, **settings)
+        if settings["mode"] == "text":
+            quads, text = selected_text_quads(self.text_map, points[0], points[-1])
+        else:
+            a = self.geometry.to_view(*points[0])
+            b = self.geometry.to_view(*points[-1])
+            l,t,r,bottom = min(a[0],b[0]),min(a[1],b[1]),max(a[0],b[0]),max(a[1],b[1])
+            if r-l < 1 or bottom-t < 1:
+                return None
+            quads = [[v for x,y in ((l,t),(r,t),(l,bottom),(r,bottom))
+                      for v in self.geometry.to_pdf(x,y)]]
+            text = ""
+        return highlight_from_quads(quads, text=text, **settings)
+
+    def _update_draft(self):
+        annotation = self._gesture_annotation()
+        if annotation is None:
+            if self.draft:
+                self.draft.hide()
+            return
+        data = element_data(annotation)
+        if self.draft is None:
+            self.draft = DraftMarkup(self.overlay)
+            self.draft.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self.draft.setZValue(10000)
+        self.draft.show()
+        self.draft.highlight = annotation.kind == "highlight"
+        self.draft.setPath(markup_path(annotation.kind,data))
+        self.draft.setPos(data["x"],-data["y"])
+        self.draft.setOpacity(data["opacity"])
+        self.draft.setBrush(QColor(data["color"]) if self.draft.highlight else Qt.BrushStyle.NoBrush)
+        self.draft.setPen(QPen(Qt.PenStyle.NoPen) if self.draft.highlight else QPen(
+            QColor(data["color"]),data["stroke_width"],Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin))
+
+    def mouseMoveEvent(self, event):
+        if self.gesture:
+            point = self._gesture_point(event)
+            from math import hypot
+            last = self.gesture["points"][-1]
+            if hypot(point[0]-last[0],point[1]-last[1]) >= .15:
+                self.gesture["points"].append(point)
+                self._update_draft()
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self.gesture and event.button() == Qt.MouseButton.LeftButton:
+            point = self._gesture_point(event)
+            if point != self.gesture["points"][-1]:
+                self.gesture["points"].append(point)
+            annotation = self._gesture_annotation(final=True)
+            page_id, mode = self.gesture["page_id"], self.gesture["mode"]
+            moved = len(self.gesture["points"]) > 1
+            self.cancel_gesture()
+            if annotation is not None and (mode == "draw" or moved):
+                self.created.emit(page_id, annotation)
+            elif mode == "highlight":
+                self.notice.emit("No selectable text in this drag. Choose Rectangle for scanned pages or images.")
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)

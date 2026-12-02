@@ -36,8 +36,19 @@ def export_pdf(document, destination, page_ids=None, protected_paths=()):
                 # add_page clones the dictionary for each occurrence, including duplicates.
                 output = writer.add_page(readers[page.source_id].pages[page.source_page_index])
                 if page.annotations:
+                    # Alpha and blend modes require PDF 1.4 or newer.
+                    writer.pdf_header = max(writer.pdf_header, "%PDF-1.4")
                     from lmmt.export.overlay import embed_elements
-                    embed_elements(output, page.annotations)
+                    from lmmt.editing.elements import element_data
+                    for annotation in page.annotations:
+                        element_data(annotation)
+                    overlays = tuple(a for a in page.annotations if a.kind not in ("highlight","ink"))
+                    markup = tuple(a for a in page.annotations if a.kind in ("highlight","ink"))
+                    if overlays:
+                        embed_elements(output, overlays)
+                    if markup:
+                        from lmmt.export.markup import add_markup
+                        add_markup(writer, output, markup)
                 if page.rotation:
                     output.rotate(page.rotation)
             with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",

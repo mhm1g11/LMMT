@@ -10,6 +10,7 @@ from lmmt.ui.chrome import icon
 
 class ContextToolbar(QWidget):
     changed = Signal(object)
+    tool_changed = Signal(str, object)
     delete_requested = Signal()
 
     def __init__(self):
@@ -72,12 +73,49 @@ class ContextToolbar(QWidget):
         image.addWidget(QLabel("Rotation"))
         image.addWidget(self.rotation)
         layout.addWidget(self.image_group)
-        # Reserved extension points; unavailable tools never activate these groups yet.
-        self.highlight_group = QLabel("Highlight colour")
-        self.drawing_group = QLabel("Stroke colour / width")
-        for group in (self.highlight_group, self.drawing_group):
-            group.setEnabled(False)
+        self.markup_controls = {}
+        for tool in ("highlight", "draw"):
+            group = QWidget()
+            row = QHBoxLayout(group)
+            row.setContentsMargins(0,0,0,0)
+            row.setSpacing(4)
+            colour = QToolButton()
+            colour.setIcon(icon("palette"))
+            colour.setToolTip("Highlight colour" if tool == "highlight" else "Stroke colour")
+            opacity = QSpinBox()
+            opacity.setRange(0,100)
+            opacity.setSuffix("%")
+            opacity.setKeyboardTracking(False)
+            opacity.setToolTip("Opacity")
+            row.addWidget(colour)
+            row.addWidget(QLabel("Opacity"))
+            row.addWidget(opacity)
+            controls = dict(group=group, colour=colour, opacity=opacity)
+            if tool == "highlight":
+                mode = QComboBox()
+                mode.addItem("Text", "text")
+                mode.addItem("Rectangle", "rectangle")
+                mode.setToolTip("Select actual PDF text or highlight a rectangle")
+                mode.currentIndexChanged.connect(
+                    lambda index: self.emit_markup_change("highlight", mode=self.markup_controls["highlight"]["mode"].itemData(index)))
+                row.addWidget(mode)
+                controls["mode"] = mode
+            else:
+                width = QDoubleSpinBox()
+                width.setRange(.1,100)
+                width.setValue(2)
+                width.setSuffix(" pt")
+                width.setKeyboardTracking(False)
+                width.setToolTip("Stroke width")
+                width.valueChanged.connect(lambda value: self.emit_markup_change("draw", stroke_width=value))
+                row.addWidget(width)
+                controls["width"] = width
+            colour.clicked.connect(lambda checked=False, t=tool: self.choose_markup_colour(t))
+            opacity.valueChanged.connect(lambda value, t=tool: self.emit_markup_change(t, opacity=value/100))
             layout.addWidget(group)
+            self.markup_controls[tool] = controls
+        self.highlight_group = self.markup_controls["highlight"]["group"]
+        self.drawing_group = self.markup_controls["draw"]["group"]
         self.delete = QToolButton()
         self.delete.setIcon(icon("trash-2"))
         self.delete.setToolTip("Delete selected element")
@@ -103,15 +141,41 @@ class ContextToolbar(QWidget):
         if colour.isValid():
             self.emit_change(color=colour.name())
 
-    def refresh(self, annotation, data=None, geometry=None, active_tool="select"):
+    def emit_markup_change(self, tool, **changes):
+        if self.loading:
+            return
+        if self.selection_key:
+            self.changed.emit(changes)
+        else:
+            self.tool_changed.emit(tool, changes)
+
+    def choose_markup_colour(self, tool):
+        colour = QColorDialog.getColor(QColor(self.markup_controls[tool]["value_colour"]),
+                                       self, "Annotation colour")
+        if colour.isValid():
+            self.emit_markup_change(tool, color=colour.name())
+
+    def refresh(self, annotation, data=None, geometry=None, active_tool="select", tool_settings=None):
         self.loading = True
         self.selection_key = annotation.id if annotation else None
         kind = annotation.kind if annotation else None
         self.text_group.setVisible(kind == "text")
         self.image_group.setVisible(kind in ("image", "signature"))
         self.delete.setVisible(annotation is not None)
-        self.highlight_group.setVisible(active_tool == "highlight")
-        self.drawing_group.setVisible(active_tool == "draw")
+        for tool, target_kind in (("highlight","highlight"), ("draw","ink")):
+            controls = self.markup_controls[tool]
+            visible = kind == target_kind or (annotation is None and active_tool == tool)
+            controls["group"].setVisible(visible)
+            if visible:
+                values = data if annotation else (tool_settings or {}).get(tool, {})
+                controls["value_colour"] = values.get("color", "#ffe066" if tool == "highlight" else "#30343a")
+                controls["colour"].setStyleSheet("border-bottom: 3px solid "+controls["value_colour"]+";")
+                controls["opacity"].setValue(round(values.get("opacity", .4 if tool == "highlight" else 1)*100))
+                if tool == "highlight":
+                    controls["mode"].setVisible(annotation is None)
+                    controls["mode"].setCurrentIndex(controls["mode"].findData(values.get("mode","text")))
+                else:
+                    controls["width"].setValue(values.get("stroke_width",2))
         if kind == "text":
             self.font.setCurrentFont(QFont(data["font"]))
             self.size.setValue(data["size"])

@@ -67,7 +67,7 @@ still retained for undo. Export does not change organisation history.
 Undo/redo covers imports and all organisation operations. Page IDs, annotations
 already stored in the model, selection and zoom survive moves and history changes;
 duplicating a page assigns a new page ID and copies its stored annotation data.
-Text, image and signature elements are supported; export rejects unknown element
+Text, image, signature, highlight and ink elements are supported; export rejects unknown element
 schemas rather than discarding them. Temporary files remain available until close so undo can restore
 removed pages.
 
@@ -79,7 +79,19 @@ inserts and selects the element at the centre of the visible page area. Drag to
 reposition or use the lower-right handle to resize. The contextual bar above the
 preview edits text style or image opacity/rotation. Double-click text to edit its
 content. Images and signatures resize proportionally and preserve transparency.
-Undo/redo includes all edits. Print, compressed save, highlighting and free drawing
-remain disabled until implemented.
+Undo/redo includes all edits. Highlight and Free draw provide PDF-coordinate gestures and contextual settings.
+Print and compressed save remain disabled.
 
 See [editing tools and signature storage](docs/editing.md) for details.
+
+
+## Highlight and draw
+
+Click Highlight and drag over selectable PDF text, or choose Rectangle in the
+contextual bar for scans and images. Click Free draw to create smooth strokes.
+Both tools provide colour and opacity; drawing also provides stroke width.
+
+Click the active tool again or press Esc to select existing markup. Use contextual
+controls to restyle it, or Delete/the trash icon to remove it. Each completed drag
+is one undo operation. Save and Extract preserve highlights and ink as native
+vector PDF annotations. See [editing guide](docs/editing.md) for details.

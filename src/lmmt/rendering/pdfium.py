@@ -1,5 +1,6 @@
 """PDFium rasterization with explicit lifetime and process-wide serialization."""
 from threading import Lock
+from functools import lru_cache
 import pypdfium2 as pdfium
 
 _LOCK = Lock()
@@ -17,7 +18,7 @@ def render_page(path, index, width, height, rotation=0):
                 if rotation % 180:
                     w, h = h, w
                 scale = min(width / w, height / h)
-                bitmap = page.render(scale=scale, rotation=rotation)
+                bitmap = page.render(scale=scale, rotation=rotation, draw_annots=True)
                 try:
                     return bitmap.to_pil().convert("RGB").copy()
                 finally:
@@ -49,5 +50,35 @@ def page_geometry(path, index, rotation=0):
             page = document[index]
             try:
                 return PageGeometry(*page.get_bbox(), (page.get_rotation() + rotation) % 360)
+            finally:
+                page.close()
+
+
+@lru_cache(maxsize=16)
+def source_text(path, index):
+    """Detached character boxes in unrotated PDF coordinates; no handles escape."""
+    with _LOCK:
+        with pdfium.PdfDocument(str(path)) as document:
+            page = document[index]
+            try:
+                # PDFium otherwise changes reading order with source /Rotate.
+                # This handle is temporary; the original PDF is never saved.
+                page.set_rotation(0)
+                textpage = page.get_textpage()
+                try:
+                    characters = []
+                    for i in range(textpage.count_chars()):
+                        text = textpage.get_text_range(i, 1)
+                        if not text:
+                            continue
+                        try:
+                            box = textpage.get_charbox(i, loose=True)
+                        except pdfium.PdfiumError:
+                            box = (0,0,0,0)
+                        if (box[2] > box[0] and box[3] > box[1]) or not text.strip():
+                            characters.append((i, text, box))
+                    return tuple(characters)
+                finally:
+                    textpage.close()
             finally:
                 page.close()
