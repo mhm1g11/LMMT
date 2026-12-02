@@ -3,10 +3,10 @@ import os
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from pypdf import PdfReader, PdfWriter
 
 
 def export_pdf(document, destination, page_ids=None, protected_paths=()):
+    from pypdf import PdfReader, PdfWriter
     from lmmt.document.organisation import selected_pages
 
     destination = checked_destination(document, destination, protected_paths)

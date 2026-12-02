@@ -13,7 +13,6 @@ from lmmt.branding import WINDOW_TITLE, APP_NAME, app_icon
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
 from lmmt.conversion.workspace import Workspace
 from lmmt.document import Document
-from lmmt.rendering.pdfium import render_page
 from lmmt.ui.workers import Task
 from lmmt.ui.lists import SourceList, OrganisationList, DropZone
 from lmmt.document.organisation import (
@@ -30,7 +29,12 @@ from lmmt.editing.assets import image_snapshot, SignatureStore
 from lmmt.ui.chrome import icon, ui_font, STYLE, ThumbnailDelegate
 from lmmt.ui.context import ContextToolbar
 from lmmt.ui.scrolling import DocumentScroll
-from lmmt.editing.geometry import centred_anchor, rotated_about_center
+from lmmt.editing.geometry import centred_anchor, rotated_about_center, insertion_size
+
+
+def render_page(*args, **kwargs):
+    from lmmt.rendering.pdfium import render_page as render
+    return render(*args, **kwargs)
 
 
 class MainWindow(QMainWindow):
@@ -113,6 +117,7 @@ class MainWindow(QMainWindow):
             lambda item: self.scroll.go_to(item.data(Qt.ItemDataRole.UserRole)))
         self.thumbnails.itemSelectionChanged.connect(self._highlight_sources)
         self.sources.itemSelectionChanged.connect(lambda: self._source_clicked(None))
+        self.sources.itemDoubleClicked.connect(self._show_import_error)
         self._organisation_actions()
         self.splitter.addWidget(self.thumbnails)
 
@@ -121,8 +126,11 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(right)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(5)
-        controls = QHBoxLayout()
-        controls.setSpacing(5)
+        self.context_surface = QWidget()
+        self.context_surface.setObjectName("contextSurface")
+        controls = QHBoxLayout(self.context_surface)
+        controls.setContentsMargins(6,0,6,0)
+        controls.setSpacing(8)
         self.context = ContextToolbar()
         self.context.changed.connect(self.change_selected_properties)
         self.context.tool_changed.connect(self.change_markup_settings)
@@ -131,16 +139,16 @@ class MainWindow(QMainWindow):
         self.zoom = QComboBox()
         self.zoom.addItems(["Fit page", "50%", "75%", "100%", "125%", "150%", "200%"])
         self.zoom.setToolTip("Zoom / fit to page")
-        self.zoom.setFixedWidth(88)
+        self.zoom.setFixedWidth(120)
         self.zoom.currentIndexChanged.connect(self._request_preview)
         controls.addWidget(self.zoom)
-        layout.addLayout(controls)
+        layout.addWidget(self.context_surface)
         self.empty_preview = self._make_canvas(None)
         self.preview = self.empty_preview
         self.scroll = DocumentScroll(self._make_canvas)
         self.empty_preview.setParent(self.scroll.body)
-        self.empty_preview.setText("Import files to begin")
-        self.empty_preview.show()
+        self.empty_preview.setText("")
+        self.empty_preview.hide()
         self.scroll.visible_page.connect(self._visible_page_changed)
         layout.addWidget(self.scroll)
         self.splitter.addWidget(right)
@@ -159,7 +167,7 @@ class MainWindow(QMainWindow):
         self.progress.setMaximumWidth(160)
         self.progress.hide()
         self.statusBar().addPermanentWidget(self.progress)
-        self.statusBar().showMessage("Import files to begin")
+        self.statusBar().clearMessage()
         action = QAction("Import files", self)
         action.setShortcut(QKeySequence.StandardKey.Open)
         action.triggered.connect(self.choose_files)
@@ -299,8 +307,11 @@ class MainWindow(QMainWindow):
         path, item = token
         if error:
             self.failed += 1
-            item.setText(f"{Path(path).name}  -  Failed")
-            item.setToolTip(f"{path}\n{error}")
+            unsupported = error.startswith("Unsupported format:")
+            label = "Unsupported format" if unsupported else "Failed"
+            item.setText(f"{Path(path).name}  -  {label}")
+            item.setData(Qt.ItemDataRole.UserRole+1, error)
+            item.setToolTip(f"{path}\n{error}\nDouble-click for full details")
         elif not self.closing:
             source, count, sizes = result
             self.page_sizes.update({(source.id, i): tuple(map(float, size)) for i,size in enumerate(sizes)})
@@ -312,7 +323,19 @@ class MainWindow(QMainWindow):
             self._operation_progress()
             self.statusBar().showMessage(
                 f"{self.completed}/{self.total} imported  -  {self.failed} failed"
-                + ("  -  Hover over failed files for details" if self.failed else ""))
+                + ("  -  Double-click failed files for details" if self.failed else ""))
+
+    def _show_import_error(self, item):
+        error = item.data(Qt.ItemDataRole.UserRole+1)
+        if not error:
+            return
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Import details")
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setText(item.text())
+        dialog.setInformativeText(error.splitlines()[0])
+        dialog.setDetailedText(error)
+        dialog.exec()
 
     def _make_canvas(self, page_id):
         canvas = PageCanvas()
@@ -358,7 +381,7 @@ class MainWindow(QMainWindow):
         row = self.thumbnails.currentRow()
         if row < 0 or row >= len(self.document.pages):
             self.preview = self.empty_preview
-            self.empty_preview.show()
+            self.empty_preview.hide()
             self.wanted_preview = self.preview_key = None
             return
         self.empty_preview.hide()
@@ -964,6 +987,12 @@ class MainWindow(QMainWindow):
         if self.preview.page_id != page_id or self.preview.geometry is None:
             return
         angle = self.preview.geometry.rotation
+        placement = self._visible_page_rect()
+        if placement.isEmpty() or placement.width() <= 0 or placement.height() <= 0:
+            self.scroll.go_to(page_id)
+            placement = self.preview.sceneRect()
+        if centered:
+            x, y = self.preview.geometry.to_pdf(placement.center().x(), placement.center().y())
         if self.edit_mode == "text":
             properties = dict(text="Text", font="Helvetica", size=12, color="#000000",
                               align="left", bold=False, italic=False)
@@ -980,10 +1009,10 @@ class MainWindow(QMainWindow):
         else:
             return
         if centered:
-            visible = self._visible_page_rect()
-            factor = min(1, visible.width()*.8/width, visible.height()*.8/height)
-            width, height = width*factor, height*factor
+            width, height = insertion_size(width, height, placement.width(), placement.height())
             x, y = centred_anchor(x, y, width, height, angle)
+        if self.closing or self._row_for_id(page_id) is None:
+            return
         element = make_element(kind, x, y, width, height, angle, **properties)
         self.apply_document(add_annotation(self.document, page_id, element))
         self.set_edit_mode("select")

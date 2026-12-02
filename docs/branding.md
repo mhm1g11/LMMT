@@ -32,7 +32,7 @@ Lucide tool icons remain unchanged and retain their existing licence.
 
 Install `.[build]` (or `.[build,office]` on Windows for Office COM support). Build a
 wheel with `python -m build --wheel --no-isolation`; branding files are package data.
-Build the Windows application with
+The Windows build extra also installs required pywin32 COM support. Build the Windows application with
 `python -m PyInstaller --clean --noconfirm "LMPT!.spec"`. It emits `dist/LMPT!.exe`
 using `packaging/launch_lmpt.py`, includes the Qt/PDFium dependencies and both UI
 asset directories, and embeds `packaging/windows-version.txt` product properties.
@@ -50,3 +50,8 @@ New signatures use `%LOCALAPPDATA%/LMPT/signatures` on Windows, or
 former `LMMT/signatures` location, without moving, modifying or deleting existing
 files. New-location entries take precedence over identical filenames. An explicit
 SignatureStore root stays isolated and does not consult the user's old library.
+
+
+The petrol accent is sampled from the logo; see [refinements](usability.md).
+Only runtime icon sizes/ICO and Lucide SVGs are included in the executable. The
+artwork master and 1024-pixel documentation logo remain packaged in the wheel.

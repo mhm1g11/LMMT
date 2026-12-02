@@ -189,7 +189,7 @@ class RedesignTests(unittest.TestCase):
         self.assertTrue(w.context.opacity.isVisible())
         w.context.opacity.setFocus()
         self.app.processEvents()
-        self.assertTrue(w.context.opacity.hasFocus() or w.context.opacity.lineEdit().hasFocus())
+        self.assertTrue(w.context.opacity.hasFocus() or w.context.opacity.slider.hasFocus())
         before = w.document
         QTest.keyClick(w.context.opacity, Qt.Key.Key_Delete)
         self.assertEqual(w.document, before)

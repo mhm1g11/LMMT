@@ -4,7 +4,6 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from PIL import Image
 
 SUPPORTED_EXTENSIONS = {
     ".pdf",
@@ -172,10 +171,12 @@ def convert_word_with_office(
 
         word.Visible = False
         word.DisplayAlerts = 0
+        word.AutomationSecurity = 3  # Disable macros in imported documents.
 
         doc = word.Documents.Open(
             str(source.resolve()),
-            ReadOnly=True,
+            ReadOnly=True, ConfirmConversions=False, AddToRecentFiles=False,
+            PasswordDocument="", WritePasswordDocument="", NoEncodingDialog=True,
         )
 
         # 17 = Word PDF export format
@@ -201,6 +202,44 @@ def convert_word_with_office(
         pythoncom.CoUninitialize()
 
 
+def _excel_printer_candidates(devices, active):
+    """Keep Excel's locale-specific connector and registry-mapped NeXX port."""
+    connector = " on "
+    for name, port in sorted(devices.items(), key=lambda item:len(item[0]), reverse=True):
+        if active.startswith(name) and active.endswith(port):
+            connector = active[len(name):len(active)-len(port)]
+            break
+    return [name+connector+devices[name] for name in
+            ("Microsoft Print to PDF", "Microsoft XPS Document Writer") if name in devices]
+
+
+def _select_excel_pdf_printer(excel):
+    """Set only this private Excel instance, after opening its workbook.
+
+    Excel PDF export still needs printer metrics. An unavailable physical printer
+    can open a blocking Printer Setup dialog even with DisplayAlerts disabled.
+    No Windows default-printer setting is changed.
+    """
+    import winreg
+    devices = {}
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows NT\CurrentVersion\Devices") as key:
+        for index in range(winreg.QueryInfoKey(key)[1]):
+            name, value, _ = winreg.EnumValue(key,index)
+            if isinstance(value,str) and "," in value:
+                devices[name] = value.split(",",1)[1].strip()
+    errors = []
+    for candidate in _excel_printer_candidates(devices,str(excel.ActivePrinter)):
+        try:
+            excel.ActivePrinter = candidate
+            return
+        except Exception as error:
+            errors.append(str(error))
+    detail = "\n".join(errors) or "No Microsoft PDF/XPS printer is installed."
+    raise RuntimeError("Excel needs a working virtual printer for unattended PDF export. "
+                       "Enable Microsoft Print to PDF or use LibreOffice.\n"+detail)
+
+
 def convert_excel_with_office(
     source: Path,
     target_pdf: Path
@@ -221,11 +260,15 @@ def convert_excel_with_office(
 
         excel.Visible = False
         excel.DisplayAlerts = False
+        excel.AutomationSecurity = 3
 
         workbook = excel.Workbooks.Open(
             str(source.resolve()),
-            ReadOnly=True,
+            ReadOnly=True, UpdateLinks=0, IgnoreReadOnlyRecommended=True,
+            AddToMru=False, Password="", WriteResPassword="",
         )
+
+        _select_excel_pdf_printer(excel)
 
         # 0 = Excel PDF export format
         workbook.ExportAsFixedFormat(
@@ -308,6 +351,8 @@ def convert_image(
     source: Path,
     target_pdf: Path
 ) -> None:
+
+    from PIL import Image
 
     if Image is None:
 
@@ -425,6 +470,8 @@ def convert_to_pdf(
             except Exception as exc:
 
                 office_error = exc
+
+        target_pdf.unlink(missing_ok=True)  # A failed export may leave a partial PDF.
 
         # If Microsoft Office fails,
         # try LibreOffice.

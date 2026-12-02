@@ -1,5 +1,6 @@
 """Drag/drop list widgets: the model owns order, never Qt's internal row mutation."""
 import json
+from lmmt.branding import ACCENT
 from PySide6.QtCore import Qt, QMimeData
 from PySide6.QtGui import QDrag, QPainter, QPen, QColor
 from PySide6.QtWidgets import QListWidget, QAbstractItemView, QLabel
@@ -65,7 +66,7 @@ class OrganisationList(QListWidget):
             else:
                 y = 1
             painter = QPainter(self.viewport())
-            painter.setPen(QPen(QColor("#5b7898"), 2))
+            painter.setPen(QPen(QColor(ACCENT), 2))
             painter.drawLine(2, y, self.viewport().width() - 2, y)
             painter.end()
 

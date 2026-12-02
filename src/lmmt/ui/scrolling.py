@@ -1,5 +1,6 @@
 """Continuous page layout with bounded live canvases and lazy raster requests."""
 from bisect import bisect_right
+from lmmt.ui.empty import EmptyWorkspace
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtWidgets import QScrollArea, QWidget, QLabel
 
@@ -10,6 +11,8 @@ class DocumentScroll(QScrollArea):
     def __init__(self, factory):
         super().__init__()
         self.factory = factory
+        self.empty_logo = EmptyWorkspace(self.viewport())
+        self.empty_logo.show()
         self.body = QWidget()
         self.setWidget(self.body)
         self.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
@@ -26,6 +29,9 @@ class DocumentScroll(QScrollArea):
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
 
     def configure(self, pages, sizes, zoom):
+        self.empty_logo.setVisible(not pages)
+        self.empty_logo.setGeometry(self.viewport().rect())
+        self.empty_logo.raise_()
         signature = (tuple((p.id, p.source_id, p.source_page_index, p.rotation) for p in pages),
                      zoom, self.viewport().width(), self.viewport().height())
         old_index = self.index(self.active_id)
@@ -76,6 +82,11 @@ class DocumentScroll(QScrollArea):
         index = self.index(anchor)
         if index is not None:
             self.verticalScrollBar().setValue(self.positions[index]+offset)
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,"empty_logo"):
+            self.empty_logo.setGeometry(self.viewport().rect())
 
     def index(self, page_id):
         return next((i for i,p in enumerate(self.pages) if p.id == page_id), None)

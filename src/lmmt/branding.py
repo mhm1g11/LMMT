@@ -7,6 +7,10 @@ APP_DISPLAY_NAME = "Let Me PDF This!"
 APP_VERSION = "2.0.0.dev0"
 WINDOW_TITLE = f"{APP_DISPLAY_NAME} - 2.0"
 WINDOWS_APP_ID = "LMPT.DocumentWorkspace.2"
+# Sampled at (12% width, 50% height) in the transparent logo master: RGB 7/89/101.
+ACCENT = "#075965"
+ACCENT_TINT = "#d5e7e9"
+RAIL_BACKGROUND = "#fafafa"
 ASSET_SIZES = (16,24,32,48,64,128,256,512)
 
 

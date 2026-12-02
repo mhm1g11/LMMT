@@ -1,18 +1,26 @@
-"""Run the v2 browser with python -m lmmt."""
+"""Run LMPT! with python -m lmmt. Diagnostic options are opt-in."""
 import sys
-from PySide6.QtWidgets import QApplication
-from lmmt.ui.window import MainWindow
-from lmmt.ui.chrome import ui_font
-from lmmt.branding import configure_application, configure_windows_identity
+from time import perf_counter
+
+ENTRY_TIME = perf_counter()
 
 
 def main():
+    from lmmt.branding import configure_application,configure_windows_identity
     configure_windows_identity()
+    from PySide6.QtWidgets import QApplication
+    qt_loaded = perf_counter()
+    from lmmt.ui.window import MainWindow
+    from lmmt.ui.chrome import ui_font
+    ui_loaded = perf_counter()
     app = QApplication(sys.argv)
     configure_application(app)
     app.setStyle("Fusion")
     app.setFont(ui_font())
     window = MainWindow()
+    if "--startup-report" in sys.argv or "--import-report" in sys.argv:
+        from lmmt.diagnostics import attach_diagnostics
+        attach_diagnostics(app,window,sys.argv,dict(entry=ENTRY_TIME,qt_loaded=qt_loaded,ui_loaded=ui_loaded))
     window.show()
     return app.exec()
 

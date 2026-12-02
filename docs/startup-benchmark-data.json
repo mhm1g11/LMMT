@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-02",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "versions": {
+    "PySide6": "6.12.1",
+    "PyInstaller": "6.22.3",
+    "pypdf": "7.2.0",
+    "pypdfium2": "5.15.2",
+    "Pillow": "13.0.0",
+    "pywin32": "312"
+  },
+  "location": "network-mounted Windows workspace (H: / SMB)",
+  "method": "3 sequential offscreen process-launch to first-paint probes per format; OS caches retained; no forced cold-cache claim",
+  "source_before": {
+    "qt": 0.7275690000969917,
+    "ui_import": 3.389718199847266,
+    "construction": 0.8782949000597,
+    "total": 4.995582100003958
+  },
+  "source_after": {
+    "entry_to_ready": 3.3129616999067366,
+    "qt_import": 0.6539433998987079,
+    "ui_import": 1.937988799996674,
+    "construction_and_paint": 0.7210295000113547,
+    "title": "Let Me PDF This! - 2.0",
+    "engines_loaded": []
+  },
+  "single_file": {
+    "executable": "dist\\LMPT!.exe",
+    "bytes": 59806791,
+    "runs": [
+      {
+        "entry_to_ready": 1.446155299898237,
+        "qt_import": 0.16720540006645024,
+        "ui_import": 0.8023192000109702,
+        "construction_and_paint": 0.4766306998208165,
+        "title": "Let Me PDF This! - 2.0",
+        "engines_loaded": [],
+        "launch_to_ready": 40.3606325997971
+      },
+      {
+        "entry_to_ready": 2.3643702999688685,
+        "qt_import": 0.1721689000260085,
+        "ui_import": 1.345184699865058,
+        "construction_and_paint": 0.8470167000778019,
+        "title": "Let Me PDF This! - 2.0",
+        "engines_loaded": [],
+        "launch_to_ready": 18.775112200062722
+      },
+      {
+        "entry_to_ready": 1.7659861000720412,
+        "qt_import": 0.25509439990855753,
+        "ui_import": 0.9998109000734985,
+        "construction_and_paint": 0.5110808000899851,
+        "title": "Let Me PDF This! - 2.0",
+        "engines_loaded": [],
+        "launch_to_ready": 30.727465900126845
+      }
+    ],
+    "first_seconds": 40.3606325997971,
+    "median_seconds": 30.727465900126845,
+    "method": "Sequential offscreen first-paint probes; OS caches retained; extraction included"
+  },
+  "folder": {
+    "executable": "dist\\LMPT-folder\\LMPT!.exe",
+    "bytes": 4114143,
+    "runs": [
+      {
+        "entry_to_ready": 3.9708278998732567,
+        "qt_import": 1.7135288999415934,
+        "ui_import": 1.2819145999383181,
+        "construction_and_paint": 0.9753843999933451,
+        "title": "Let Me PDF This! - 2.0",
+        "engines_loaded": [],
+        "launch_to_ready": 8.151508099865168
+      },
+      {
+        "entry_to_ready": 2.2439139999914914,
+        "qt_import": 0.7734666999895126,
+        "ui_import": 0.849887500051409,
+        "construction_and_paint": 0.6205597999505699,
+        "title": "Let Me PDF This! - 2.0",
+        "engines_loaded": [],
+        "launch_to_ready": 4.514202800113708
+      },
+      {
+        "entry_to_ready": 4.046234200010076,
+        "qt_import": 1.170876800082624,
+        "ui_import": 1.580398099962622,
+        "construction_and_paint": 1.2949592999648303,
+        "title": "Let Me PDF This! - 2.0",
+        "engines_loaded": [],
+        "launch_to_ready": 6.945274600060657
+      }
+    ],
+    "first_seconds": 8.151508099865168,
+    "median_seconds": 6.945274600060657,
+    "method": "Sequential offscreen first-paint probes; OS caches retained; extraction included"
+  },
+  "folder_payload_bytes": 142596593
+}

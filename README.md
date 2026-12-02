@@ -179,3 +179,17 @@ the LMPT! branding. The wheel retains the distribution/import name `lmmt` and sh
 the same branding assets. `LMMT!.spec` continues to package the unchanged legacy app.
 See [branding and packaging](docs/branding.md) for asset provenance and storage
 compatibility.
+
+
+## Manual-test refinements and diagnostics
+
+The interface uses the logo's petrol-green accent, a centred logo in the empty
+workspace and a centred contextual toolbar with compact value sliders. Text defaults
+to black; insertion remains valid across modal-dialog and scrolling changes.
+Double-click failed imports for backend error details; unsupported formats are
+identified separately. Windows builds require and bundle Office COM support.
+
+See [refinements and diagnostic commands](docs/usability.md) and
+[startup benchmark results](docs/startup-benchmarks.md) for profiling, build comparison
+and packaged DOCX/XLSX verification. The portable single-file release remains
+`dist/LMPT!.exe`.

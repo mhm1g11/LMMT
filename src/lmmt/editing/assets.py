@@ -4,10 +4,10 @@ import hashlib
 import io
 import os
 from pathlib import Path
-from PIL import Image, ImageOps
 
 
 def image_snapshot(path):
+    from PIL import Image, ImageOps
     path = Path(path)
     if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
         raise ValueError("Choose a PNG or JPG image")

@@ -1,192 +1,193 @@
-"""Selection-aware controls; changes are committed through the document controller."""
-from PySide6.QtCore import Signal, Qt
-from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QFontComboBox, QDoubleSpinBox, QSpinBox,
-    QToolButton, QComboBox, QColorDialog, QLabel, QSlider,
-)
+"""Centred, selection-specific editing controls with deferred font enumeration."""
+from PySide6.QtCore import Signal,Qt,QSize
+from PySide6.QtGui import QColor,QFont
+from PySide6.QtWidgets import (QWidget,QHBoxLayout,QFontComboBox,QDoubleSpinBox,
+                               QToolButton,QComboBox,QColorDialog,QLabel,QFrame)
 from lmmt.ui.chrome import icon
+from lmmt.ui.values import ValueSlider
 
 
 class ContextToolbar(QWidget):
     changed = Signal(object)
-    tool_changed = Signal(str, object)
+    tool_changed = Signal(str,object)
     delete_requested = Signal()
 
     def __init__(self):
         super().__init__()
+        self.setObjectName("contextToolbar")
         self.loading = False
         self.selection_key = None
+        self._text_built = False
         self.setMinimumWidth(0)
         self.setFixedHeight(38)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-        self.text_group = QWidget()
-        text = QHBoxLayout(self.text_group)
-        text.setContentsMargins(0, 0, 0, 0)
-        text.setSpacing(3)
-        self.font = QFontComboBox()
-        self.font.setFixedWidth(150)
-        self.font.setToolTip("Font")
-        self.size = QDoubleSpinBox()
-        self.size.setRange(1, 512)
-        self.size.setSuffix(" pt")
-        self.size.setFixedWidth(76)
-        self.size.setKeyboardTracking(False)
-        self.size.setToolTip("Font size")
-        self.colour = QToolButton()
-        self.colour.setIcon(icon("palette"))
-        self.colour.setToolTip("Text colour")
-        self.bold = QToolButton()
-        self.bold.setIcon(icon("bold"))
-        self.bold.setCheckable(True)
-        self.bold.setToolTip("Bold")
-        self.italic = QToolButton()
-        self.italic.setIcon(icon("italic"))
-        self.italic.setCheckable(True)
-        self.italic.setToolTip("Italic")
-        self.align = QComboBox()
-        for value in ("left", "center", "right"):
-            self.align.addItem(icon("align-"+value), "", value)
-        self.align.setToolTip("Alignment")
-        self.align.setFixedWidth(48)
-        for widget in (self.font, self.size, self.colour, self.bold, self.italic, self.align):
-            text.addWidget(widget)
+        layout.setContentsMargins(0,0,0,0)
+        layout.setSpacing(8)
+        layout.addStretch(1)
+        self.text_group,text = self._group()
+        self.text_layout = text
         layout.addWidget(self.text_group)
-        self.image_group = QWidget()
-        image = QHBoxLayout(self.image_group)
-        image.setContentsMargins(0, 0, 0, 0)
-        image.setSpacing(4)
-        self.opacity = QSpinBox()
-        self.opacity.setRange(0, 100)
-        self.opacity.setSuffix("%")
-        self.opacity.setKeyboardTracking(False)
-        self.opacity.setToolTip("Opacity")
+        self.image_group,image = self._group()
+        self.opacity = ValueSlider(0,100,100,"%",tooltip="Opacity")
+        self.opacity_slider = self.opacity.slider
         self.rotation = QDoubleSpinBox()
-        self.rotation.setRange(-360, 360)
-        self.rotation.setSuffix("°")
+        self.rotation.setRange(-360,360)
+        self.rotation.setSuffix("\u00b0")
+        self.rotation.setFixedWidth(76)
         self.rotation.setKeyboardTracking(False)
         self.rotation.setToolTip("Clockwise rotation about centre")
-        image.addWidget(QLabel("Opacity"))
-        self.opacity_slider = self._opacity_slider(self.opacity)
-        image.addWidget(self.opacity_slider)
+        image.addWidget(self._symbol("blend","Opacity"))
         image.addWidget(self.opacity)
-        image.addWidget(QLabel("Rotation"))
+        self._divider(image)
+        image.addWidget(self._symbol("rotate-cw","Rotation"))
         image.addWidget(self.rotation)
         layout.addWidget(self.image_group)
         self.markup_controls = {}
-        for tool in ("highlight", "draw"):
-            group = QWidget()
-            row = QHBoxLayout(group)
-            row.setContentsMargins(0,0,0,0)
-            row.setSpacing(4)
-            colour = QToolButton()
-            colour.setIcon(icon("palette"))
-            colour.setToolTip("Highlight colour" if tool == "highlight" else "Stroke colour")
-            opacity = QSpinBox()
-            opacity.setRange(0,100)
-            opacity.setSuffix("%")
-            opacity.setKeyboardTracking(False)
-            opacity.setToolTip("Opacity")
+        for tool in ("highlight","draw"):
+            group,row = self._group()
+            colour = self._button("palette","Highlight colour" if tool == "highlight" else "Stroke colour")
+            opacity = ValueSlider(0,100,40 if tool == "highlight" else 100,"%",tooltip="Opacity")
             row.addWidget(colour)
-            row.addWidget(QLabel("Opacity"))
-            slider = self._opacity_slider(opacity)
-            row.addWidget(slider)
+            self._divider(row)
+            row.addWidget(self._symbol("blend","Opacity"))
             row.addWidget(opacity)
-            controls = dict(group=group, colour=colour, opacity=opacity, slider=slider)
+            controls = dict(group=group,colour=colour,opacity=opacity,slider=opacity.slider)
+            self._divider(row)
             if tool == "highlight":
                 mode = QComboBox()
-                mode.addItem("Text", "text")
-                mode.addItem("Rectangle", "rectangle")
-                mode.setToolTip("Select actual PDF text or highlight a rectangle")
-                mode.currentIndexChanged.connect(
-                    lambda index: self.emit_markup_change("highlight", mode=self.markup_controls["highlight"]["mode"].itemData(index)))
+                mode.addItem("Text","text")
+                mode.addItem("Rectangle","rectangle")
+                mode.setToolTip("Select PDF text or highlight a rectangle")
+                mode.currentIndexChanged.connect(lambda index:self.emit_markup_change("highlight",mode=self.markup_controls["highlight"]["mode"].itemData(index)))
                 row.addWidget(mode)
                 controls["mode"] = mode
             else:
-                width = QDoubleSpinBox()
-                width.setRange(.1,100)
-                width.setValue(2)
-                width.setSuffix(" pt")
-                width.setKeyboardTracking(False)
-                width.setToolTip("Stroke width")
-                width.valueChanged.connect(lambda value: self.emit_markup_change("draw", stroke_width=value))
+                width = ValueSlider(.1,100,2," pt",step=.1,tooltip="Stroke width")
+                row.addWidget(self._symbol("minus","Stroke width"))
                 row.addWidget(width)
+                width.valueChanged.connect(lambda value:self.emit_markup_change("draw",stroke_width=value))
                 controls["width"] = width
-            colour.clicked.connect(lambda checked=False, t=tool: self.choose_markup_colour(t))
-            opacity.valueChanged.connect(lambda value, t=tool: self.emit_markup_change(t, opacity=value/100))
+            colour.clicked.connect(lambda checked=False,t=tool:self.choose_markup_colour(t))
+            opacity.valueChanged.connect(lambda value,t=tool:self.emit_markup_change(t,opacity=value/100))
             layout.addWidget(group)
             self.markup_controls[tool] = controls
         self.highlight_group = self.markup_controls["highlight"]["group"]
         self.drawing_group = self.markup_controls["draw"]["group"]
-        self.delete = QToolButton()
-        self.delete.setIcon(icon("trash-2"))
-        self.delete.setToolTip("Delete selected element")
-        self.delete.clicked.connect(lambda: self.delete_requested.emit())
+        self.delete_divider = self._divider(layout)
+        self.delete = self._button("trash-2","Delete selected element")
+        self.delete.clicked.connect(lambda:self.delete_requested.emit())
         layout.addWidget(self.delete)
-        layout.addStretch()
-        self.font.currentFontChanged.connect(lambda value: self.emit_change(font=value.family()))
-        self.size.valueChanged.connect(lambda value: self.emit_change(size=value))
-        self.bold.toggled.connect(lambda value: self.emit_change(bold=value))
-        self.italic.toggled.connect(lambda value: self.emit_change(italic=value))
-        self.align.currentIndexChanged.connect(lambda value: self.emit_change(align=self.align.itemData(value)))
-        self.opacity.valueChanged.connect(lambda value: self.emit_change(opacity=value/100))
-        self.rotation.valueChanged.connect(lambda value: self.emit_change(view_rotation=value))
-        self.colour.clicked.connect(self.choose_colour)
+        layout.addStretch(1)
+        self.opacity.valueChanged.connect(lambda value:self.emit_change(opacity=value/100))
+        self.rotation.valueChanged.connect(lambda value:self.emit_change(view_rotation=value))
         self.refresh(None)
 
     @staticmethod
-    def _opacity_slider(spin):
-        slider = QSlider(Qt.Orientation.Horizontal)
-        slider.setRange(0,100)
-        slider.setFixedWidth(64)
-        slider.setTracking(False)
-        slider.setToolTip("Opacity")
-        slider.valueChanged.connect(spin.setValue)
-        spin.valueChanged.connect(slider.setValue)
-        slider.setValue(spin.value())
-        return slider
+    def _group():
+        group = QWidget()
+        group.setObjectName("contextGroup")
+        row = QHBoxLayout(group)
+        row.setContentsMargins(0,0,0,0)
+        row.setSpacing(6)
+        return group,row
 
-    def emit_change(self, **changes):
+    @staticmethod
+    def _divider(row):
+        line = QFrame()
+        line.setObjectName("toolbarDivider")
+        line.setFixedSize(1,22)
+        row.addWidget(line)
+        return line
+
+    @staticmethod
+    def _button(name,tooltip):
+        button = QToolButton()
+        button.setIcon(icon(name))
+        button.setIconSize(QSize(18,18))
+        button.setToolTip(tooltip)
+        return button
+
+    def _symbol(self,name,tooltip):
+        label = QLabel()
+        label.setStyleSheet("background: transparent;")
+        label.setFixedSize(18,22)
+        label.setToolTip(tooltip)
+        label.setPixmap(icon(name).pixmap(QSize(18,18),self.devicePixelRatioF()))
+        return label
+
+    def _ensure_text(self):
+        if self._text_built:
+            return
+        self._text_built = True
+        row = self.text_layout
+        self.font = QFontComboBox()
+        self.font.setFixedWidth(112)
+        self.font.setToolTip("Font")
+        self.size = ValueSlider(1,512,12," pt",tooltip="Font size")
+        self.colour = self._button("palette","Text colour")
+        self.bold = self._button("bold","Bold")
+        self.bold.setCheckable(True)
+        self.italic = self._button("italic","Italic")
+        self.italic.setCheckable(True)
+        self.align = QComboBox()
+        for value in ("left","center","right"):
+            self.align.addItem(icon("align-"+value),"",value)
+        self.align.setToolTip("Alignment")
+        self.align.setFixedWidth(48)
+        row.addWidget(self.font)
+        row.addWidget(self._symbol("a-large-small","Font size"))
+        row.addWidget(self.size)
+        self._divider(row)
+        for widget in (self.colour,self.bold,self.italic,self.align):
+            row.addWidget(widget)
+        self.font.currentFontChanged.connect(lambda value:self.emit_change(font=value.family()))
+        self.size.valueChanged.connect(lambda value:self.emit_change(size=value))
+        self.bold.toggled.connect(lambda value:self.emit_change(bold=value))
+        self.italic.toggled.connect(lambda value:self.emit_change(italic=value))
+        self.align.currentIndexChanged.connect(lambda value:self.emit_change(align=self.align.itemData(value)))
+        self.colour.clicked.connect(self.choose_colour)
+
+    def emit_change(self,**changes):
         if not self.loading and self.selection_key:
             self.changed.emit(changes)
 
     def choose_colour(self):
-        colour = QColorDialog.getColor(QColor(self.current_colour), self, "Text colour")
+        colour = QColorDialog.getColor(QColor(self.current_colour),self,"Text colour")
         if colour.isValid():
             self.emit_change(color=colour.name())
 
-    def emit_markup_change(self, tool, **changes):
+    def emit_markup_change(self,tool,**changes):
         if self.loading:
             return
         if self.selection_key:
             self.changed.emit(changes)
         else:
-            self.tool_changed.emit(tool, changes)
+            self.tool_changed.emit(tool,changes)
 
-    def choose_markup_colour(self, tool):
-        colour = QColorDialog.getColor(QColor(self.markup_controls[tool]["value_colour"]),
-                                       self, "Annotation colour")
+    def choose_markup_colour(self,tool):
+        colour = QColorDialog.getColor(QColor(self.markup_controls[tool]["value_colour"]),self,"Annotation colour")
         if colour.isValid():
-            self.emit_markup_change(tool, color=colour.name())
+            self.emit_markup_change(tool,color=colour.name())
 
-    def refresh(self, annotation, data=None, geometry=None, active_tool="select", tool_settings=None):
+    def refresh(self,annotation,data=None,geometry=None,active_tool="select",tool_settings=None):
         self.loading = True
         self.selection_key = annotation.id if annotation else None
         kind = annotation.kind if annotation else None
+        if kind == "text":
+            self._ensure_text()
         self.text_group.setVisible(kind == "text")
-        self.image_group.setVisible(kind in ("image", "signature"))
+        self.image_group.setVisible(kind in ("image","signature"))
         self.delete.setVisible(annotation is not None)
-        for tool, target_kind in (("highlight","highlight"), ("draw","ink")):
+        self.delete_divider.setVisible(annotation is not None)
+        for tool,target_kind in (("highlight","highlight"),("draw","ink")):
             controls = self.markup_controls[tool]
             visible = kind == target_kind or (annotation is None and active_tool == tool)
             controls["group"].setVisible(visible)
             if visible:
-                values = data if annotation else (tool_settings or {}).get(tool, {})
-                controls["value_colour"] = values.get("color", "#ffe066" if tool == "highlight" else "#30343a")
+                values = data if annotation else (tool_settings or {}).get(tool,{})
+                controls["value_colour"] = values.get("color","#ffe066" if tool == "highlight" else "#30343a")
                 controls["colour"].setStyleSheet("border-bottom: 3px solid "+controls["value_colour"]+";")
-                controls["opacity"].setValue(round(values.get("opacity", .4 if tool == "highlight" else 1)*100))
+                controls["opacity"].setValue(round(values.get("opacity",.4 if tool == "highlight" else 1)*100))
                 if tool == "highlight":
                     controls["mode"].setVisible(annotation is None)
                     controls["mode"].setCurrentIndex(controls["mode"].findData(values.get("mode","text")))
@@ -195,12 +196,12 @@ class ContextToolbar(QWidget):
         if kind == "text":
             self.font.setCurrentFont(QFont(data["font"]))
             self.size.setValue(data["size"])
-            self.bold.setChecked(data.get("bold", False))
-            self.italic.setChecked(data.get("italic", False))
+            self.bold.setChecked(data.get("bold",False))
+            self.italic.setChecked(data.get("italic",False))
             self.align.setCurrentIndex(self.align.findData(data["align"]))
             self.current_colour = data["color"]
             self.colour.setStyleSheet("border-bottom: 3px solid "+data["color"]+";")
-        elif kind in ("image", "signature"):
-            self.opacity.setValue(round(data.get("opacity", 1)*100))
-            self.rotation.setValue(((geometry.rotation-data["angle"]+180) % 360)-180)
+        elif kind in ("image","signature"):
+            self.opacity.setValue(round(data.get("opacity",1)*100))
+            self.rotation.setValue(((geometry.rotation-data["angle"]+180)%360)-180)
         self.loading = False

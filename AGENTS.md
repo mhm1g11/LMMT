@@ -26,3 +26,10 @@
 - V2 branding assets belong in src/lmmt/ui/assets; regenerate sizes with
   tools/build_brand_assets.py. Package v2 with LMPT!.spec.
 - Preserve read access to existing LMMT signature libraries; new saves use LMPT.
+
+- Sampled theme accent is #075965; never recolour document annotations as theme.
+- Capture insertion geometry before modal dialogs; require finite positive boxes.
+- Keep the empty workspace font-free and defer PDF/image/COM engines until needed.
+- Windows releases must bundle pywin32; retain per-engine import error details.
+- One-file is the release default. Folder mode and opt-in JSON probes are for
+  startup benchmarks and packaged import checks; close/clean after each probe.

@@ -138,7 +138,7 @@ class ExportTests(unittest.TestCase):
                 export_pdf(doc, path)
             output = root / "existing.pdf"
             output.write_bytes(b"keep")
-            with patch("lmmt.export.pdf.PdfWriter.write", side_effect=OSError("disk full")):
+            with patch("pypdf.PdfWriter.write", side_effect=OSError("disk full")):
                 with self.assertRaises(OSError):
                     export_pdf(doc, output)
             self.assertEqual(output.read_bytes(), b"keep")

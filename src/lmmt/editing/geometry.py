@@ -55,3 +55,16 @@ def rotated_about_center(data, angle):
     cy = data["y"]+sin(a)*data["width"]/2-cos(a)*data["height"]/2
     x, y = centred_anchor(cx, cy, data["width"], data["height"], angle)
     return dict(x=x, y=y, angle=angle)
+
+
+def insertion_size(width, height, available_width, available_height):
+    """Fit initial elements with a positive lower bound, even for empty viewports."""
+    values = (width,height,available_width,available_height)
+    if not all(isfinite(v) for v in values) or width <= 0 or height <= 0:
+        raise ValueError("Invalid insertion dimensions")
+    if available_width <= 0 or available_height <= 0:
+        return width,height
+    factor = min(1, available_width*.8/width, available_height*.8/height)
+    # Normal pages get an 80% fit; tiny/sliver views must never create zero boxes.
+    factor = max(factor, 1/min(width,height))
+    return width*factor,height*factor

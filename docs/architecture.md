@@ -45,11 +45,11 @@ controller rather than mutate shared state.
 
 ## Source protection and conversion
 
-conversion.legacy is a verbatim extraction of the existing conversion functions and
+conversion.legacy started as an extraction of the existing conversion functions and
 extension sets, without Tk or PDF merging. The legacy script is deliberately left
 unchanged to preserve its standalone deployment. This transitional duplication is
-documented: conversion fixes must be mirrored until legacy migration is explicitly
-authorized. The public conversion adapter rejects an existing destination and any
+documented: the v2 extraction now has unattended Office-import hardening; the
+legacy script stays unchanged at the user's explicit request. The public conversion adapter rejects an existing destination and any
 source/destination alias; callers must supply a fresh workspace path.
 
 Export rejects original and representation paths (including aliases), and must
@@ -318,3 +318,19 @@ not change. PNG icons load from package bytes to support UNC paths, installed
 wheels and frozen applications. `LMPT!.spec` packages the v2 entry point and assets,
 with Windows version properties under `packaging/`. The legacy script, spec and
 logo assets are untouched. See [branding](branding.md) for details.
+
+
+## Startup and manual-test refinements
+
+The launch module defers Qt/UI imports until main. Empty-workspace construction
+avoids PDFium, pypdf, Pillow and COM imports; the workspace/export adapters load
+engines in their actual operations. Font family enumeration and text controls defer
+to first selection. SVG icons share a bounded cache. Context controls use ValueSlider
+and commit once on release; text placement is captured before a modal event loop.
+EmptyWorkspace paints a DPI-aware, low-opacity logo outside the page canvas stack.
+
+The release spec uses targeted PDFium data/binary collection and explicit COM
+modules, with a build-time Office dependency check. Folder mode is a benchmark
+option; one-file remains the default. Opt-in diagnostics measure first paint or
+exercise the real asynchronous import queue and assembled export in a frozen app.
+See [usability refinements](usability.md) and [benchmarks](startup-benchmarks.md).

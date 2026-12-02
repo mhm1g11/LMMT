@@ -3,7 +3,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from pypdf import PdfReader
 from lmmt.conversion import convert_to_pdf
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
 from lmmt.document import SourceReference
@@ -17,13 +16,20 @@ class Workspace:
         self._blank = None
 
     def import_file(self, path):
+        from pypdf import PdfReader
+        from lmmt.conversion.errors import UnsupportedFormatError, ConversionError
         original = Path(path).resolve(strict=True)
-        if not original.is_file() or original.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            raise ValueError("Unsupported file type")
+        if not original.is_file():
+            raise ValueError(f"Not a file: {original}")
+        if original.suffix.lower() not in SUPPORTED_EXTENSIONS:
+            raise UnsupportedFormatError(f"Unsupported format: {original.suffix or '(no extension)'}")
         self.protected_paths.add(original)
         target = self.path / f"{uuid4()}.pdf"
         try:
-            convert_to_pdf(original, target)
+            try:
+                convert_to_pdf(original, target)
+            except Exception as error:
+                raise ConversionError(f"Conversion failed for {original.name}:\n{error}") from error
             with target.open("rb") as stream:
                 reader = PdfReader(stream)
                 if reader.is_encrypted and not reader.decrypt(""):

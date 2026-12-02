@@ -1,5 +1,6 @@
 """Interactive PDF-coordinate overlay; the base page remains a cached raster preview."""
 import base64
+from lmmt.branding import ACCENT
 from PySide6.QtCore import Qt, QRectF, Signal, Slot
 from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QImage, QFont, QPainterPathStroker
 from PySide6.QtWidgets import (
@@ -38,6 +39,8 @@ class TextDialog(QDialog):
         layout.addLayout(controls)
         self.text = QTextEdit()
         self.text.setAcceptRichText(False)
+        self.text.setStyleSheet("QTextEdit { background: white; color: black; }")
+        self.text.setTextColor(QColor(self.color))
         self.text.setPlainText(data["text"])
         layout.addWidget(self.text)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -83,13 +86,13 @@ class ElementItem(QGraphicsObject):
     def paint(self, painter, option, widget=None):
         paint_element(painter, self.annotation.kind, self.data, self.document, self.image)
         if self.isSelected():
-            pen = QPen(QColor("#3979ba"))
+            pen = QPen(QColor(ACCENT))
             pen.setCosmetic(True)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(QRectF(0, 0, self.data["width"], self.data["height"]))
             if not self.is_markup:
-                painter.fillRect(self.handle_rect(), QColor("#3979ba"))
+                painter.fillRect(self.handle_rect(), QColor(ACCENT))
 
     def shape(self):
         if not self.is_markup:
@@ -206,7 +209,7 @@ class PageCanvas(QGraphicsView):
         }
         self.gesture = None
         self.draft = None
-        self.setText("Import files to begin")
+        self.setText("")
 
     @Slot()
     def _selection_changed(self):
@@ -233,7 +236,8 @@ class PageCanvas(QGraphicsView):
 
     def setText(self, text):
         self.clear()
-        self.scene().addText(text)
+        if text:
+            self.scene().addText(text)
         self.resetTransform()
         self.setSceneRect(0, 0, 360, 60)
         self.resize(360, 60)
