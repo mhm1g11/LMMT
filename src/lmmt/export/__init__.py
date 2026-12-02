@@ -1,4 +1,4 @@
-"""Export boundary; pypdf implementation deferred."""
+"""Export boundary; see export.pdf for the pypdf implementation."""
 from pathlib import Path
 from typing import Protocol
 from lmmt.document import Document

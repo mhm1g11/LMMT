@@ -7,17 +7,17 @@ package includes the read-only PySide6 browser launched with python -m lmmt.
 
 | Component | Responsibility |
 | --- | --- |
-| ui | Future PySide6 views/controller; submit state changes, schedule workers |
+| ui | PySide6 views/controller; submit state changes, schedule workers |
 | document | Immutable Document, Page, SourceReference and Annotation records |
 | conversion | Reused Office COM / LibreOffice fallback and Pillow conversion |
 | rendering | Renderer protocol; future pypdfium2 rasterization to Pillow images |
 | editing | Model edits now; future pypdf operations on working copies |
-| export | Exporter protocol; future pypdf assembly to a separate destination |
+| export | Exporter protocol and pypdf assembly to a separate destination |
 | history | Immutable document snapshots for undo/redo |
 
 Dependency direction is UI/services -> document. The document package uses only
 the standard library. Importing it never loads Qt, Office, Pillow or a PDF engine.
-The renderer has a PDFium adapter; the exporter remains a contract.
+The renderer has a PDFium adapter; export.pdf implements pypdf assembly.
 
 ## State and identity
 
@@ -53,7 +53,7 @@ documented: conversion fixes must be mirrored until legacy migration is explicit
 authorized. The public conversion adapter rejects an existing destination and any
 source/destination alias; callers must supply a fresh workspace path.
 
-Future export must also reject original and representation paths (including aliases),
+Export rejects original and representation paths (including aliases), and must
 write a temporary destination then replace atomically, and fail explicitly for
 unsupported annotation types. Rendering workers should own/close PDFium handles and
 cache by source/page/rotation/scale, not by current list index. Cancellation, encrypted
@@ -89,3 +89,39 @@ alive until both worker pools are idle, then removes the workspace. Active Offic
 calls cannot be interrupted safely. Password-protected PDFs requiring a password
 are reported as individual import failures. Office integration still depends on
 external software and needs manual validation on supported Office installations.
+
+
+## Organisation and export
+
+document.organisation contains pure commands for page moves, deletion, duplication,
+rotation, source moves/removal and blank insertion. Positions refer to insertion
+boundaries before removing moved items. Multi-page moves use current document order.
+Source moves update the source order, gather only the moved sources' pages in current
+internal order, and insert before the next remaining source with pages. Other pages
+keep their relative order; an unchanged source order is a no-op.
+
+The UI routes these commands and completed imports through History. Snapshot view
+state records selected/current page IDs. List synchronization reuses thumbnail items
+by stable ID, restores selection/current page where possible and retains zoom.
+A bounded 128-entry content-keyed icon cache (source ID, source index, rotation)
+reuses images for duplicates, moves, scrolling and undo. Render tokens include
+rotation so stale results cannot overwrite a rotated page's image. List drag/drop
+is handled explicitly without allowing Qt to mutate widget order independently.
+
+Blank pages reference one generated A4 PDF retained by Workspace for the session.
+All organisation edits are metadata changes; PDF inputs remain untouched.
+Removed working files stay until session close because history can reference them.
+
+Save/extraction captures a Document snapshot and runs export.pdf in a separate
+single-worker pool. It clones PDF pages in current order and adds model rotation
+to intrinsic PDF rotation. Content streams and image encodings are preserved;
+there is no rasterization or quality reduction. Page-level source annotations are
+copied by pypdf. No new annotation tools are provided, and nonempty model annotation
+payloads fail explicitly until their export contract exists. Document-level outlines,
+signatures and interactive form behavior are not an export compatibility guarantee.
+
+Export protects both the snapshot source paths and all session-known original and
+working paths, including aliases and removed sources. A temporary file beside the
+destination is atomically replaced only after successful assembly. Export failure
+leaves the destination intact and removes the partial file. Close waits for export
+workers too, before cleaning session files. Export writes do not enter undo history.

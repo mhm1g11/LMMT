@@ -1,49 +1,41 @@
-"""Compact three-pane document browser. No page editing or reordering."""
-from collections import deque
+"""Compact three-pane document organiser; no content editing tools."""
+from collections import deque, OrderedDict
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSize, QThreadPool, QTimer, Slot
 from PySide6.QtGui import QIcon, QImage, QPixmap, QKeySequence, QAction
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QListWidgetItem, QPushButton, QSplitter, QLabel, QScrollArea,
-    QFileDialog, QProgressBar, QComboBox, QAbstractItemView,
+    QFileDialog, QProgressBar, QComboBox, QMenu, QMessageBox,
 )
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
 from lmmt.conversion.workspace import Workspace
 from lmmt.document import Document
 from lmmt.rendering.pdfium import render_page
 from lmmt.ui.workers import Task
-
-
-class SourceList(QListWidget):
-    def __init__(self, import_files):
-        super().__init__()
-        self.import_files = import_files
-        self.setAcceptDrops(True)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.DropOnly)
-
-    def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
-
-    def dragMoveEvent(self, event):
-        if event.mimeData().hasUrls():
-            event.acceptProposedAction()
-
-    def dropEvent(self, event):
-        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
-        self.import_files(paths)
-        event.acceptProposedAction()
+from lmmt.ui.lists import SourceList, OrganisationList
+from lmmt.document.organisation import (
+    move_pages, move_sources, remove_sources, delete_pages, duplicate_pages,
+    rotate_pages, insert_blank,
+)
+from lmmt.history import History
+from lmmt.export.pdf import export_pdf
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Let Me Merge This! Â· 2.0")
+        self.setWindowTitle("Let Me Merge This! - 2.0")
         self.resize(1280, 820)
         self.document = Document()
+        self.history = History(self.document)
+        self.view_states = {}
+        self.icon_cache = OrderedDict()
         self.workspace = Workspace()
+        self.export_pool = QThreadPool(self)
+        self.export_pool.setMaxThreadCount(1)
+        self.export_task = None
         self.import_pool = QThreadPool(self)
         self.import_pool.setMaxThreadCount(1)
         self.render_pool = QThreadPool(self)
@@ -72,23 +64,32 @@ class MainWindow(QMainWindow):
         left = QWidget()
         layout = QVBoxLayout(left)
         layout.setContentsMargins(8, 8, 8, 8)
-        button = QPushButton("Importâ€¦")
+        button = QPushButton("Import...")
         button.clicked.connect(self.choose_files)
         layout.addWidget(button)
-        self.sources = SourceList(self.import_files)
+        self.sources = SourceList(self.import_files, self.move_source_items)
         self.sources.setToolTip("Drop PDF, Office or image files here")
         layout.addWidget(self.sources, 4)
         reserve = QWidget()
-        reserve.setMinimumHeight(100)
+        reserve.setMinimumHeight(70)
+        tools = QVBoxLayout(reserve)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.addStretch()
+        self.save_button = QPushButton("Save PDF")
+        self.save_button.clicked.connect(lambda: self.save_pdf(False))
+        tools.addWidget(self.save_button)
         layout.addWidget(reserve, 1)
         splitter.addWidget(left)
 
-        self.thumbnails = QListWidget()
+        self.thumbnails = OrganisationList(self.move_page_items, "application/x-lmmt-pages")
         self.thumbnails.setIconSize(QSize(120, 156))
         self.thumbnails.setSpacing(4)
         self.thumbnails.setUniformItemSizes(True)
-        self.thumbnails.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
+
         self.thumbnails.currentRowChanged.connect(self._selection_changed)
+        self.thumbnails.itemSelectionChanged.connect(self._highlight_sources)
+        self.sources.itemSelectionChanged.connect(lambda: self._source_clicked(None))
+        self._organisation_actions()
         splitter.addWidget(self.thumbnails)
 
         right = QWidget()
@@ -139,7 +140,7 @@ class MainWindow(QMainWindow):
         if self.closing:
             return
         for path in paths:
-            item = QListWidgetItem(f"{Path(path).name} Â· Queued")
+            item = QListWidgetItem(f"{Path(path).name}  -  Queued")
             item.setToolTip(str(path))
             self.sources.addItem(item)
             self.pending.append((path, item))
@@ -150,7 +151,7 @@ class MainWindow(QMainWindow):
         if self.import_task or not self.pending or self.closing:
             return
         path, item = self.pending.popleft()
-        item.setText(f"{Path(path).name} Â· Convertingâ€¦")
+        item.setText(f"{Path(path).name}  -  Converting - ")
         self.progress.show()
         self.progress.setRange(0, 0)
         self.statusBar().showMessage(
@@ -167,39 +168,35 @@ class MainWindow(QMainWindow):
         path, item = token
         if error:
             self.failed += 1
-            item.setText(f"{Path(path).name} Â· Failed")
+            item.setText(f"{Path(path).name}  -  Failed")
             item.setToolTip(f"{path}\n{error}")
         elif not self.closing:
             source, count = result
-            self.document = self.document.add_source(source, count)
-            item.setText(f"{Path(path).name} Â· {count} pages")
             item.setData(Qt.ItemDataRole.UserRole, source.id)
-            for page in self.document.pages[-count:]:
-                thumb = QListWidgetItem(str(self.thumbnails.count() + 1))
-                thumb.setData(Qt.ItemDataRole.UserRole, page.id)
-                thumb.setSizeHint(QSize(132, 186))
-                thumb.setToolTip(f"{Path(path).name} Â· Page {page.source_page_index + 1}")
-                self.thumbnails.addItem(thumb)
-            if self.thumbnails.currentRow() < 0:
-                self.thumbnails.setCurrentRow(0)
+            self.apply_document(self.document.add_source(source, count))
         if self.pending and not self.closing:
             self._start_import()
         else:
             self.progress.setRange(0, max(1, self.total))
             self.progress.setValue(self.completed)
             self.statusBar().showMessage(
-                f"{self.completed}/{self.total} imported Â· {self.failed} failed"
-                + (" Â· Hover over failed files for details" if self.failed else ""))
+                f"{self.completed}/{self.total} imported  -  {self.failed} failed"
+                + ("  -  Hover over failed files for details" if self.failed else ""))
 
     def _selection_changed(self, row):
         self.preview_key = None
         self.preview.clear()
-        self.preview.setText("Loadingâ€¦")
+        self.preview.setText("Loading - ")
         self._request_preview()
 
     def _request_preview(self, *args):
         row = self.thumbnails.currentRow()
-        if row < 0:
+        if row < 0 or row >= len(self.document.pages):
+            self.wanted_preview = None
+            self.preview_key = None
+            self.preview.clear()
+            self.preview.setText("No page selected")
+            self.preview.adjustSize()
             return
         page = self.document.pages[row]
         if self.zoom.currentIndex() == 0:
@@ -208,7 +205,7 @@ class MainWindow(QMainWindow):
         else:
             # PDFium resolves the exact aspect ratio; zoom uses a 72-DPI page box.
             box = None
-        self.wanted_preview = (page.id, self.zoom.currentText(), box)
+        self.wanted_preview = (page.id, self.zoom.currentText(), box, page.rotation)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -227,7 +224,8 @@ class MainWindow(QMainWindow):
     def _tick(self):
         if self.closing:
             if (self.import_pool.activeThreadCount() == 0
-                    and self.render_pool.activeThreadCount() == 0):
+                    and self.render_pool.activeThreadCount() == 0
+                    and self.export_pool.activeThreadCount() == 0):
                 self.workspace.close()
                 self.cleaned = True
                 self.close()
@@ -248,11 +246,17 @@ class MainWindow(QMainWindow):
         for row in visible:
             page_id = self.document.pages[row].id
             if page_id not in self.thumbnail_ids | self.thumbnail_errors:
-                self._start_render("thumbnail", (page_id, "", (120, 156)))
+                content = self._content_key(self.document.pages[row])
+                if content in self.icon_cache:
+                    self.thumbnails.item(row).setIcon(self.icon_cache[content])
+                    self.icon_cache.move_to_end(content)
+                    self.thumbnail_ids.add(page_id)
+                    continue
+                self._start_render("thumbnail", (page_id, "", (120, 156), self.document.pages[row].rotation))
                 break
 
     def _row_for_id(self, page_id):
-        # IDs stay stable; pages are append-only in this milestone.
+        # Stable IDs resolve against the current order.
         return next((i for i, p in enumerate(self.document.pages) if p.id == page_id), None)
 
     def _start_render(self, kind, key):
@@ -285,6 +289,9 @@ class MainWindow(QMainWindow):
         if self.closing:
             return
         kind, key = token
+        row = self._row_for_id(key[0])
+        if row is None or self.document.pages[row].rotation != key[3]:
+            return
         if kind == "preview":
             if key != self.wanted_preview:
                 return
@@ -306,6 +313,11 @@ class MainWindow(QMainWindow):
             else:
                 item.setIcon(QIcon(QPixmap.fromImage(image)))
                 self.thumbnail_ids.add(key[0])
+                content = self._content_key(self.document.pages[row])
+                self.icon_cache[content] = item.icon()
+                self.icon_cache.move_to_end(content)
+                while len(self.icon_cache) > 128:
+                    self.icon_cache.popitem(last=False)
 
     def closeEvent(self, event):
         if self.cleaned:
@@ -315,5 +327,240 @@ class MainWindow(QMainWindow):
             self.closing = True
             self.pending.clear()
             self.setEnabled(False)
-            self.statusBar().showMessage("Finishing active work and cleaning temporary filesâ€¦")
+            self.statusBar().showMessage("Finishing active work and cleaning temporary files - ")
             event.ignore()
+
+    def selected_page_ids(self):
+        return [self.thumbnails.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.thumbnails.count()) if self.thumbnails.item(i).isSelected()]
+
+    def _content_key(self, page):
+        return (page.source_id, page.source_page_index, page.rotation)
+
+    def _remember_view(self):
+        item = self.thumbnails.currentItem()
+        self.view_states[id(self.document)] = (
+            self.document, self.selected_page_ids(),
+            item.data(Qt.ItemDataRole.UserRole) if item else None)
+
+    def apply_document(self, document, select_ids=None):
+        if document == self.document:
+            return
+        self._remember_view()
+        old_row = self.thumbnails.currentRow()
+        state = self.view_states[id(self.document)]
+        self.history.apply(document)
+        self._sync_document(document, select_ids if select_ids is not None else state[1],
+                            state[2], old_row)
+
+    def _sync_document(self, document, selected, current, old_row=0):
+        old_pages = {p.id: p for p in self.document.pages}
+        self.document = document
+        self.sources.blockSignals(True)
+        self.thumbnails.blockSignals(True)
+        # Reuse actual items so unchanged visible thumbnails never rerender on moves.
+        old_items = {}
+        while self.thumbnails.count():
+            item = self.thumbnails.takeItem(0)
+            old_items[item.data(Qt.ItemDataRole.UserRole)] = item
+        self.thumbnail_ids.clear()
+        self.thumbnail_errors = {
+            p.id for p in document.pages if p.id in self.thumbnail_errors
+            and p.id in old_pages and self._content_key(p) == self._content_key(old_pages[p.id])
+        }
+        sources = {s.id: s for s in document.sources}
+        for index, page in enumerate(document.pages):
+            item = old_items.get(page.id, QListWidgetItem())
+            old = old_pages.get(page.id)
+            if old is None or self._content_key(old) != self._content_key(page):
+                item.setIcon(self.icon_cache.get(self._content_key(page), QIcon()))
+            if not item.icon().isNull():
+                self.thumbnail_ids.add(page.id)
+            item.setText(str(index + 1))
+            item.setSizeHint(QSize(132, 186))
+            item.setData(Qt.ItemDataRole.UserRole, page.id)
+            item.setToolTip(f"{sources[page.source_id].original_path.name} | Page {page.source_page_index + 1}")
+            self.thumbnails.addItem(item)
+            item.setSelected(page.id in selected)
+        old_sources = {}
+        pending = []
+        while self.sources.count():
+            item = self.sources.takeItem(0)
+            source_id = item.data(Qt.ItemDataRole.UserRole)
+            if source_id:
+                old_sources[source_id] = item
+            else:
+                pending.append(item)
+        for source in document.sources:
+            item = old_sources.get(source.id, QListWidgetItem())
+            count = sum(p.source_id == source.id for p in document.pages)
+            name = "Blank pages" if source.original_path.name == "blank.pdf" else source.original_path.name
+            item.setText(f"{name} | {source.original_path.suffix[1:].upper()} | {count} {'page' if count == 1 else 'pages'}")
+            item.setData(Qt.ItemDataRole.UserRole, source.id)
+            item.setToolTip(str(source.original_path))
+            self.sources.addItem(item)
+        for item in pending:
+            self.sources.addItem(item)
+        row = self._row_for_id(current)
+        if row is None and document.pages:
+            row = min(max(old_row, 0), len(document.pages) - 1)
+        if row is not None:
+            # NoUpdate retains multi-selection rather than collapsing it.
+            from PySide6.QtCore import QItemSelectionModel
+            self.thumbnails.setCurrentRow(row, QItemSelectionModel.SelectionFlag.NoUpdate)
+            if not self.thumbnails.selectedItems():
+                self.thumbnails.item(row).setSelected(True)
+        self.sources.blockSignals(False)
+        self.thumbnails.blockSignals(False)
+        self._highlight_sources()
+        self._request_preview()
+
+    def undo(self):
+        self._restore_history(False)
+
+    def redo(self):
+        self._restore_history(True)
+
+    def _restore_history(self, redo):
+        self._remember_view()
+        document = self.history.redo() if redo else self.history.undo()
+        state = self.view_states.get(id(document), (document, [], None))
+        self._sync_document(document, state[1], state[2], self.thumbnails.currentRow())
+
+    def move_page_items(self, ids, index):
+        self.apply_document(move_pages(self.document, ids, index))
+
+    def move_source_items(self, ids, index):
+        self.apply_document(move_sources(self.document, ids, index))
+
+    def remove_source_items(self):
+        ids = [item.data(Qt.ItemDataRole.UserRole) for item in self.sources.selectedItems()
+               if item.data(Qt.ItemDataRole.UserRole)]
+        if ids:
+            self.apply_document(remove_sources(self.document, ids))
+
+    def delete_selected_pages(self):
+        self.apply_document(delete_pages(self.document, self.selected_page_ids()))
+
+    def duplicate_selected_pages(self):
+        ids = set(self.selected_page_ids())
+        document = duplicate_pages(self.document, ids)
+        new_ids = [p.id for p in document.pages if p.id not in {p.id for p in self.document.pages}]
+        self.apply_document(document, new_ids)
+        if new_ids:
+            from PySide6.QtCore import QItemSelectionModel
+            self.thumbnails.setCurrentRow(
+                self._row_for_id(new_ids[0]), QItemSelectionModel.SelectionFlag.NoUpdate)
+
+    def rotate_selected_pages(self, degrees=90):
+        self.apply_document(rotate_pages(self.document, self.selected_page_ids(), degrees))
+
+    def insert_blank_page(self):
+        source = self.workspace.blank_source()
+        index = self.thumbnails.currentRow()
+        index = index + 1 if index >= 0 else len(self.document.pages)
+        document = insert_blank(self.document, source, index)
+        self.apply_document(document, [document.pages[index].id])
+        self.thumbnails.setCurrentRow(index)
+
+    def _highlight_sources(self):
+        selected = set(self.selected_page_ids())
+        source_ids = {p.source_id for p in self.document.pages if p.id in selected}
+        self.sources.blockSignals(True)
+        for i in range(self.sources.count()):
+            item = self.sources.item(i)
+            item.setSelected(item.data(Qt.ItemDataRole.UserRole) in source_ids)
+        self.sources.blockSignals(False)
+
+    def _source_clicked(self, item):
+        ids = {i.data(Qt.ItemDataRole.UserRole) for i in self.sources.selectedItems()}
+        first = None
+        self.thumbnails.blockSignals(True)
+        for row, page in enumerate(self.document.pages):
+            self.thumbnails.item(row).setSelected(page.source_id in ids)
+            if first is None and page.source_id in ids:
+                first = row
+        if first is not None:
+            from PySide6.QtCore import QItemSelectionModel
+            self.thumbnails.setCurrentRow(first, QItemSelectionModel.SelectionFlag.NoUpdate)
+            self.thumbnails.scrollToItem(self.thumbnails.item(first))
+        self.thumbnails.blockSignals(False)
+        self._request_preview()
+
+    def _organisation_actions(self):
+        def action(widget, text, shortcut, callback):
+            result = QAction(text, widget)
+            result.setShortcut(shortcut)
+            result.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            result.triggered.connect(callback)
+            widget.addAction(result)
+            return result
+        self.page_actions = [
+            action(self.thumbnails, "Delete pages", "Delete", self.delete_selected_pages),
+            action(self.thumbnails, "Duplicate pages", "Ctrl+D", self.duplicate_selected_pages),
+            action(self.thumbnails, "Rotate clockwise", "Ctrl+R", lambda: self.rotate_selected_pages(90)),
+            action(self.thumbnails, "Rotate counterclockwise", "Ctrl+Shift+R",
+                   lambda: self.rotate_selected_pages(-90)),
+            action(self.thumbnails, "Insert blank page", "Ctrl+Shift+B", self.insert_blank_page),
+            action(self.thumbnails, "Extract selected pages...", "Ctrl+E", lambda: self.save_pdf(True)),
+        ]
+        self.source_actions = [
+            action(self.sources, "Remove source files", "Delete", self.remove_source_items)]
+        for widget, actions in ((self.thumbnails, self.page_actions), (self.sources, self.source_actions)):
+            widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            widget.customContextMenuRequested.connect(
+                lambda position, w=widget, a=actions: self._context_menu(w, a, position))
+        for text, shortcut, callback in (
+                ("Undo", "Ctrl+Z", self.undo), ("Redo", "Ctrl+Shift+Z", self.redo),
+                ("Redo", "Ctrl+Y", self.redo), ("Save PDF", "Ctrl+S", lambda: self.save_pdf(False))):
+            a = QAction(text, self)
+            a.setShortcut(shortcut)
+            a.triggered.connect(callback)
+            self.addAction(a)
+
+    def _context_menu(self, widget, actions, position):
+        item = widget.itemAt(position)
+        if item and not item.isSelected():
+            widget.setCurrentItem(item)
+        menu = QMenu(widget)
+        for action in actions:
+            menu.addAction(action)
+        menu.exec(widget.viewport().mapToGlobal(position))
+
+    def save_pdf(self, extract=False):
+        if self.export_task or not self.document.pages:
+            return
+        ids = tuple(self.selected_page_ids()) if extract else None
+        if extract and not ids:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Extract pages" if extract else "Save PDF", "", "PDF (*.pdf)")
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        self.export_to(path, ids)
+
+    def export_to(self, path, ids=None):
+        if self.export_task:
+            return
+        document = self.document
+        protected = tuple(self.workspace.protected_paths)
+        task = Task(str(path), lambda: export_pdf(document, path, ids, protected))
+        task.signals.done.connect(self._export_done, Qt.ConnectionType.QueuedConnection)
+        self.export_task = task
+        self.save_button.setEnabled(False)
+        self.statusBar().showMessage("Saving PDF...")
+        self.export_pool.start(task)
+
+    @Slot(object, object, str)
+    def _export_done(self, path, result, error):
+        self.export_task = None
+        self.save_button.setEnabled(True)
+        if self.closing:
+            return
+        if error:
+            self.statusBar().showMessage(f"Save failed: {error}")
+            QMessageBox.warning(self, "Could not save PDF", error)
+        else:
+            self.statusBar().showMessage(f"Saved {path}")

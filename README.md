@@ -21,8 +21,8 @@ Drop files into the left pane or use Import (Ctrl+O). Select a page in the middl
 pane; use the preview dropdown for fit-to-page or zoom. Drag the pane dividers to resize.
 Failed files remain in the source list; hover over them for the individual error.
 Import progress reports completed files; an active conversion uses an indeterminate bar.
-The blank area below the source list is reserved for future tools and export.
-There are no page editing, reordering, annotation or export controls in this browser.
+The bottom-left area contains Save PDF and reserves space for future tools.
+Organisation and export controls are described below. Content editing and annotation tools are not implemented.
 
 All inputs, including PDFs, are copied/converted into a session temporary directory.
 Close waits for active conversion/rendering before cleanup; queued imports are cancelled.
@@ -31,3 +31,41 @@ An Office conversion already in progress must finish before the application exit
 Run tests (GUI tests use Qt's offscreen platform):
 
     python -m unittest discover -s tests -v
+
+
+## Organise and save
+
+Drag source files to move their remaining pages as a group. Drag thumbnails to
+reorder pages; Ctrl-click or Shift-click selects multiple pages. Source rows show
+the original file type and the current number of pages, including duplicates.
+Selecting source files selects their pages; page selection highlights its sources.
+
+Right-click a source to remove it and its pages. Right-click thumbnails for page
+commands. Duplicates appear after each selected page. Blank A4 pages insert after
+the current page (or at the end if no page is current). Blank pages share a generated
+session source, shown as Blank pages in the source list.
+
+| Shortcut | Action |
+| --- | --- |
+| Delete | Remove selected sources or pages in the focused pane |
+| Ctrl+D | Duplicate selected pages |
+| Ctrl+R / Ctrl+Shift+R | Rotate selected pages clockwise / counterclockwise |
+| Ctrl+Shift+B | Insert a blank page (thumbnail pane) |
+| Ctrl+E | Extract selected pages (thumbnail pane) |
+| Ctrl+Z | Undo |
+| Ctrl+Shift+Z or Ctrl+Y | Redo |
+| Ctrl+S | Save PDF |
+
+Save PDF is also available at the bottom left. Extraction uses current document
+order, regardless of selection click order. Save and extraction write new PDFs
+using original PDF page content and rotations, without rendering or recompressing
+page images. Output replaces an existing destination only after a successful write.
+Original and session source PDFs cannot be overwritten, including removed sources
+still retained for undo. Export does not change organisation history.
+
+Undo/redo covers imports and all organisation operations. Page IDs, annotations
+already stored in the model, selection and zoom survive moves and history changes;
+duplicating a page assigns a new page ID and copies its stored annotation data.
+Annotation tools are not included; export rejects model annotations rather than
+discarding them. Temporary files remain available until close so undo can restore
+removed pages.

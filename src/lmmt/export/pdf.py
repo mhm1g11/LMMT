@@ -1,0 +1,49 @@
+"""PDF page assembly without rasterization or image recompression."""
+import os
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from pypdf import PdfReader, PdfWriter
+
+
+def export_pdf(document, destination, page_ids=None, protected_paths=()):
+    from lmmt.document.organisation import selected_pages
+
+    destination = Path(destination).resolve()
+    protected = set(Path(p).resolve() for p in protected_paths)
+    protected.update(p for s in document.sources for p in (s.original_path, s.pdf_path))
+    for path in protected:
+        if destination == path or (destination.exists() and path.exists()
+                                   and destination.samefile(path)):
+            raise ValueError("Cannot overwrite a source or working PDF")
+    pages = document.pages if page_ids is None else selected_pages(document, page_ids)
+    if not pages:
+        raise ValueError("Select at least one page to export")
+    if any(p.annotations for p in pages):
+        raise ValueError("Export of model annotations is not supported yet")
+    sources = {s.id: s for s in document.sources}
+    temporary = None
+    try:
+        with ExitStack() as stack:
+            writer = PdfWriter()
+            stack.callback(writer.close)
+            readers = {}
+            for page in pages:
+                if page.source_id not in readers:
+                    stream = stack.enter_context(sources[page.source_id].pdf_path.open("rb"))
+                    reader = PdfReader(stream)
+                    if reader.is_encrypted and not reader.decrypt(""):
+                        raise ValueError("Password-protected PDF is not supported")
+                    readers[page.source_id] = reader
+                # add_page clones the dictionary for each occurrence, including duplicates.
+                output = writer.add_page(readers[page.source_id].pages[page.source_page_index])
+                if page.rotation:
+                    output.rotate(page.rotation)
+            with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",
+                                    delete=False) as handle:
+                temporary = Path(handle.name)
+                writer.write(handle)
+        os.replace(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)

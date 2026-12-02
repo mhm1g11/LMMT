@@ -13,11 +13,14 @@ class Workspace:
     def __init__(self):
         self._temporary = TemporaryDirectory(prefix="lmmt_")
         self.path = Path(self._temporary.name)
+        self.protected_paths = set()
+        self._blank = None
 
     def import_file(self, path):
         original = Path(path).resolve(strict=True)
         if not original.is_file() or original.suffix.lower() not in SUPPORTED_EXTENSIONS:
             raise ValueError("Unsupported file type")
+        self.protected_paths.add(original)
         target = self.path / f"{uuid4()}.pdf"
         try:
             convert_to_pdf(original, target)
@@ -28,6 +31,7 @@ class Workspace:
                 count = len(reader.pages)
                 if not count:
                     raise ValueError("Document contains no pages")
+            self.protected_paths.add(target)
             return SourceReference(original, target), count
         except Exception:
             target.unlink(missing_ok=True)
@@ -35,3 +39,20 @@ class Workspace:
 
     def close(self):
         self._temporary.cleanup()
+
+
+    def blank_source(self):
+        """One session-owned A4 PDF, shared by distinct blank page records."""
+        if self._blank is None:
+            from pypdf import PdfWriter
+            target = self.path / "blank.pdf"
+            writer = PdfWriter()
+            try:
+                writer.add_blank_page(width=595.276, height=841.89)
+                with target.open("wb") as stream:
+                    writer.write(stream)
+            finally:
+                writer.close()
+            self.protected_paths.add(target)
+            self._blank = SourceReference(target, target)
+        return self._blank

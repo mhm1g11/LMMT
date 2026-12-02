@@ -18,3 +18,10 @@
 The first browser milestone now implements basic import/workspace management,
 PDFium rendering and a PySide6 shell (steps 2–4). Cancellation of active Office
 automation, password entry, advanced caching and editing remain future work.
+
+
+The organisation milestone implements source/page drag-and-drop, deletion,
+duplication, rotation, blank insertion, snapshot undo/redo and pypdf save/extraction.
+Content editing and annotation tools remain future work. The next export work is
+compatibility validation for outlines, interactive forms and signed inputs, plus
+large-document performance and bounded history.
