@@ -1,4 +1,4 @@
-"""Model edits only; future PDF manipulation uses pypdf on working copies."""
+"""Immutable model edits; elements, geometry and painting live in submodules."""
 from dataclasses import replace
 from lmmt.document import Annotation, Document
 

@@ -40,3 +40,14 @@ def render_zoom(path, index, zoom, rotation=0):
     scale = min(zoom, 4096 / max(width, height))
     return render_page(path, index, max(1, int(width * scale)),
                        max(1, int(height * scale)), rotation)
+
+
+def page_geometry(path, index, rotation=0):
+    from lmmt.editing.geometry import PageGeometry
+    with _LOCK:
+        with pdfium.PdfDocument(str(path)) as document:
+            page = document[index]
+            try:
+                return PageGeometry(*page.get_bbox(), (page.get_rotation() + rotation) % 360)
+            finally:
+                page.close()

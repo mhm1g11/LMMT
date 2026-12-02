@@ -19,8 +19,6 @@ def export_pdf(document, destination, page_ids=None, protected_paths=()):
     pages = document.pages if page_ids is None else selected_pages(document, page_ids)
     if not pages:
         raise ValueError("Select at least one page to export")
-    if any(p.annotations for p in pages):
-        raise ValueError("Export of model annotations is not supported yet")
     sources = {s.id: s for s in document.sources}
     temporary = None
     try:
@@ -37,6 +35,9 @@ def export_pdf(document, destination, page_ids=None, protected_paths=()):
                     readers[page.source_id] = reader
                 # add_page clones the dictionary for each occurrence, including duplicates.
                 output = writer.add_page(readers[page.source_id].pages[page.source_page_index])
+                if page.annotations:
+                    from lmmt.export.overlay import embed_elements
+                    embed_elements(output, page.annotations)
                 if page.rotation:
                     output.rotate(page.rotation)
             with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",

@@ -22,7 +22,7 @@ pane; use the preview dropdown for fit-to-page or zoom. Drag the pane dividers t
 Failed files remain in the source list; hover over them for the individual error.
 Import progress reports completed files; an active conversion uses an indeterminate bar.
 The bottom-left area contains Save PDF and reserves space for future tools.
-Organisation and export controls are described below. Content editing and annotation tools are not implemented.
+Organisation and export controls are described below. See [editing tools](docs/editing.md) for text, images and signatures.
 
 All inputs, including PDFs, are copied/converted into a session temporary directory.
 Close waits for active conversion/rendering before cleanup; queued imports are cancelled.
@@ -66,6 +66,16 @@ still retained for undo. Export does not change organisation history.
 Undo/redo covers imports and all organisation operations. Page IDs, annotations
 already stored in the model, selection and zoom survive moves and history changes;
 duplicating a page assigns a new page ID and copies its stored annotation data.
-Annotation tools are not included; export rejects model annotations rather than
-discarding them. Temporary files remain available until close so undo can restore
+Text, image and signature elements are supported; export rejects unknown element
+schemas rather than discarding them. Temporary files remain available until close so undo can restore
 removed pages.
+
+
+## Add text, images and signatures
+
+Use the editing tools below the source list, then click on the preview to place an
+element. Select and drag to reposition; use the lower-right handle to resize.
+Double-click text to edit its font, size, colour, alignment and content. Images and
+signatures resize proportionally and preserve transparency. Undo/redo includes edits.
+
+See [editing tools and signature storage](docs/editing.md) for details.

@@ -8,6 +8,6 @@ class Exporter(Protocol):
     def export(self, document: Document, destination: Path) -> None:
         """Write a new PDF in model order with rotations, preserving sources.
 
-        Reject unsupported annotations rather than silently discarding them.
+        Embed supported text/image/signature elements; reject unknown schemas.
         """
         ...

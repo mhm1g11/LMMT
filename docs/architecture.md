@@ -35,8 +35,8 @@ Office/image inputs convert into a session workspace; PDF inputs may be referenc
 directly. The session owner retains converted files as long as any history
 snapshot references them and clean the workspace on close.
 
-Annotation payloads are immutable JSON text, intentionally opaque pending a defined
-coordinate/schema contract. Annotation tools and PDF annotation output are deferred.
+Annotation payloads are immutable JSON text. editing.elements defines schema version 1
+for added text, images and signatures; unknown schemas are rejected on export.
 to_dict/from_dict support schema version 1 and preserve IDs through JSON round trips.
 Paths are machine-specific; portable project bundles and migrations are future work.
 
@@ -56,7 +56,7 @@ source/destination alias; callers must supply a fresh workspace path.
 Export rejects original and representation paths (including aliases), and must
 write a temporary destination then replace atomically, and fail explicitly for
 unsupported annotation types. Rendering workers should own/close PDFium handles and
-cache by source/page/rotation/scale, not by current list index. Cancellation, encrypted
+cache by source/page/rotation/scale/element payloads, not by current list index. Cancellation, encrypted
 PDF handling, cache policy and thread/process boundaries remain future work.
 
 ## Development
@@ -103,7 +103,7 @@ keep their relative order; an unchanged source order is a no-op.
 The UI routes these commands and completed imports through History. Snapshot view
 state records selected/current page IDs. List synchronization reuses thumbnail items
 by stable ID, restores selection/current page where possible and retains zoom.
-A bounded 128-entry content-keyed icon cache (source ID, source index, rotation)
+A bounded 128-entry content-keyed icon cache (source ID, source index, rotation, elements)
 reuses images for duplicates, moves, scrolling and undo. Render tokens include
 rotation so stale results cannot overwrite a rotated page's image. List drag/drop
 is handled explicitly without allowing Qt to mutate widget order independently.
@@ -116,8 +116,8 @@ Save/extraction captures a Document snapshot and runs export.pdf in a separate
 single-worker pool. It clones PDF pages in current order and adds model rotation
 to intrinsic PDF rotation. Content streams and image encodings are preserved;
 there is no rasterization or quality reduction. Page-level source annotations are
-copied by pypdf. No new annotation tools are provided, and nonempty model annotation
-payloads fail explicitly until their export contract exists. Document-level outlines,
+copied by pypdf. Added text/image/signature elements use the overlay export contract
+below; unknown element kinds or versions fail explicitly. Document-level outlines,
 signatures and interactive form behavior are not an export compatibility guarantee.
 
 Export protects both the snapshot source paths and all session-known original and
@@ -125,3 +125,47 @@ working paths, including aliases and removed sources. A temporary file beside th
 destination is atomically replaced only after successful assembly. Export failure
 leaves the destination intact and removes the partial file. Close waits for export
 workers too, before cleaning session files. Export writes do not enter undo history.
+
+
+## Editing coordinate and rendering contract
+
+editing.geometry.PageGeometry uses the intersection of CropBox and MediaBox as
+reported by PDFium. It combines source /Rotate with the model's additional rotation.
+Its explicit forward/inverse transforms map unrotated PDF user-space (x right, y up)
+to the rotated visible crop (origin top-left, x right, y down). Zoom is a separate
+view transform; no screen pixels are persisted.
+
+Each Annotation has a stable element ID and belongs to a Page's annotation tuple.
+Schema version 1 stores x/y as the element's local top-left anchor in unrotated PDF
+user space, width/height in the same units, and angle counterclockwise in PDF axes.
+Local content axes are right/down before angle is applied. New element angle equals
+the effective page rotation so placement is upright in the current view. This anchor
+contract also handles nonzero/negative crop origins. Page rotation does not rewrite
+element coordinates. Text adds text/font/size/color/align; images and signatures add
+a base64-encoded lossless RGBA PNG. There are no mutable image-file dependencies in
+snapshots or JSON round trips. Existing source annotation dictionaries stay separate.
+
+ui.canvas keeps the base raster as a background and transforms selectable scene
+items from PDF coordinates over it. Dragging/resizing commits only on release;
+text properties commit on dialog acceptance. Annotation changes refresh scene items
+without rerendering the PDF background. Thumbnail keys include elements and discard
+stale worker results; thumbnails use editing.composite with the shared painter.
+
+editing.painting lays out text in 64 subunits per PDF unit using pixel-size fonts,
+then scales back. This prevents screen/printer DPI from changing font metrics,
+line breaks or alignment. The same painter is used by scene items, thumbnails and
+the PDF overlay. Text boxes clip to their dimensions; image resizing is proportional.
+
+export.overlay uses Qt QPdfWriter to produce a vector text/image PDF for the unrotated
+visible crop and pypdf to translate it into the original PDF coordinate space. Source
+content remains vector/original encoded image data. Original and model page rotations
+are preserved. Alpha images are embedded with soft masks and lossless image rendering;
+selection handles are UI-only. Font subsets are embedded; unavailable installed fonts
+can fall back. Overlay generation requires a live QGuiApplication and uses isolated
+Qt painting/layout objects in the export worker. Pages without edits retain the
+existing pypdf-only export path.
+
+SignatureStore persists normalized PNG snapshots separately from session workspace
+files; see docs/editing.md for the platform location. Imported image/signature paths
+are also registered for export overwrite protection. No highlighting, drawing,
+redaction or editing of original PDF text/content is included.

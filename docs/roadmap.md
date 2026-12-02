@@ -25,3 +25,11 @@ duplication, rotation, blank insertion, snapshot undo/redo and pypdf save/extrac
 Content editing and annotation tools remain future work. The next export work is
 compatibility validation for outlines, interactive forms and signed inputs, plus
 large-document performance and bounded history.
+
+
+The first editing milestone implements selectable text boxes, image/signature
+placement, PDF-coordinate dragging/resizing, shared undo/redo, a local signature
+library and vector overlay export. Coordinate and rendered-export tests cover crop
+offsets and combined rotations. Highlighting, freehand drawing and redaction remain
+unimplemented. Future editing work includes project save/open, richer typography,
+library management and broader document compatibility fixtures.
