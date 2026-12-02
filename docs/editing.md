@@ -6,7 +6,7 @@ panel; its centred drop zone accepts dropped files or opens file selection on cl
 part of the source page.
 
 - **Selection** is the default mode: click an added element, drag it to move, or
-  drag its blue lower-right handle to resize. Text boxes resize freely;
+  drag its lower-right handle to resize. Text boxes resize freely;
   images/signatures keep their aspect ratio.
 - **Add text**: enter text and confirm the properties dialog. The text box appears
   centred in the currently visible page area and is selected automatically.

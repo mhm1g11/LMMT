@@ -32,10 +32,10 @@ build extras now install pywin32; the release spec checks it and explicitly bund
 pythoncom, pywintypes, win32com.client and win32timezone. Missing COM support fails
 the build instead of silently shipping a PDF/image-only executable.
 
-The existing Office and image conversion algorithms are reused. The v2 extraction
-now disables Office macros, external workbook-link updates and recent-file entries,
-and suppresses password/read-only/conversion prompts for unattended imports.
-Documents open read-only in a dedicated Office instance; source files are never
+The existing Office and image conversion algorithms are reused. For Word and Excel
+the v2 extraction now disables macros and recent-file entries, skips workbook-link
+updates and suppresses password/read-only/conversion prompts for unattended imports.
+PowerPoint import does not yet have this hardening. Documents open read-only in a dedicated Office instance; source files are never
 saved. Failed Office exports remove partial outputs before the existing LibreOffice
 fallback. Both backend errors are retained when conversion fails. The packaged check also exposed Excel's blocking Printer Setup dialog when using
 the physical default printer. After opening the workbook, the private Excel instance

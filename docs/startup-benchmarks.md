@@ -1,5 +1,26 @@
 # Startup measurements: 2 December 2026
 
+## Release build: local and network drive
+
+Taken later the same day from a clean rebuild that includes the Excel printer fix,
+using the same machine, tool and offscreen method as the earlier run below.
+
+| Format | Drive | Launch to first paint samples (s) | Median (s) |
+| --- | --- | --- | --- |
+| Portable single-file | Local | 4.29, 5.37, 5.79, 3.99, 3.97 | **4.29** |
+| Folder-based | Local | 1.29, 0.67, 0.63, 0.71, 0.71 | **0.71** |
+| Portable single-file | Network | 10.68, 6.35, 6.29 | **6.35** |
+| Folder-based | Network | 8.65, 3.84, 3.24 | **3.84** |
+
+On a local drive the single-file build spends a median 3.96 s before Python starts.
+Network single-file results are far below the earlier 30.73 s with no change aimed
+at that phase, so treat network timings as highly variable. OS caches were retained,
+so none of these are cold-start figures. The single-file build remains the default
+for portability. Raw data:
+[startup-benchmark-release.json](startup-benchmark-release.json).
+
+## Earlier run: network drive
+
 Measured on Windows 11 / Python 3.12.10 / PySide6 6.12.1 / PyInstaller 6.22.3,
 from the network-mounted workspace (H: / SMB). Each format was built from the same
 source, then launched sequentially three times. Qt used the **offscreen** platform

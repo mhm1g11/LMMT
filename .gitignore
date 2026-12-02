@@ -12,3 +12,6 @@ venv/
 *.tmp
 *.log
 *.egg-info/
+
+# Windows thumbnail cache
+Thumbs.db

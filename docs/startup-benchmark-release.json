@@ -1,0 +1,177 @@
+{
+  "method": "Sequential offscreen first-paint probes; OS caches retained; extraction included",
+  "results": {
+    "local-onefile": {
+      "bytes": 59807648,
+      "runs": [
+        {
+          "entry_to_ready": 0.33655450004152954,
+          "qt_import": 0.037337200017645955,
+          "ui_import": 0.15320100006647408,
+          "construction_and_paint": 0.1460162999574095,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 4.2942435999866575
+        },
+        {
+          "entry_to_ready": 0.7161685999017209,
+          "qt_import": 0.1815917999483645,
+          "ui_import": 0.3048274000175297,
+          "construction_and_paint": 0.22974939993582666,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 5.372105599846691
+        },
+        {
+          "entry_to_ready": 0.5894431998021901,
+          "qt_import": 0.15997009980492294,
+          "ui_import": 0.22731950017623603,
+          "construction_and_paint": 0.2021535998210311,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 5.7913808999583125
+        },
+        {
+          "entry_to_ready": 0.42333629983477294,
+          "qt_import": 0.09952489985153079,
+          "ui_import": 0.17021340015344322,
+          "construction_and_paint": 0.15359799982979894,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 3.9903804999776185
+        },
+        {
+          "entry_to_ready": 0.3708242999855429,
+          "qt_import": 0.03823719988577068,
+          "ui_import": 0.15880309999920428,
+          "construction_and_paint": 0.17378400010056794,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 3.966410499997437
+        }
+      ],
+      "first_seconds": 4.2942435999866575,
+      "median_seconds": 4.2942435999866575
+    },
+    "local-folder": {
+      "bytes": 4115887,
+      "runs": [
+        {
+          "entry_to_ready": 0.7056811999063939,
+          "qt_import": 0.14394890004768968,
+          "ui_import": 0.2567359998356551,
+          "construction_and_paint": 0.3049963000230491,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 1.2915823999792337
+        },
+        {
+          "entry_to_ready": 0.3408532999455929,
+          "qt_import": 0.034052700037136674,
+          "ui_import": 0.13178190006874502,
+          "construction_and_paint": 0.1750186998397112,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 0.6719322998542339
+        },
+        {
+          "entry_to_ready": 0.31481469981372356,
+          "qt_import": 0.03641920001246035,
+          "ui_import": 0.1310891998000443,
+          "construction_and_paint": 0.14730630000121891,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 0.6344735999591649
+        },
+        {
+          "entry_to_ready": 0.36395550007000566,
+          "qt_import": 0.03631410002708435,
+          "ui_import": 0.1341606001369655,
+          "construction_and_paint": 0.1934807999059558,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 0.7088170000351965
+        },
+        {
+          "entry_to_ready": 0.3829159999731928,
+          "qt_import": 0.03343970002606511,
+          "ui_import": 0.15672979992814362,
+          "construction_and_paint": 0.19274650001898408,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 0.7104682000353932
+        }
+      ],
+      "first_seconds": 1.2915823999792337,
+      "median_seconds": 0.7088170000351965
+    },
+    "network-onefile": {
+      "bytes": 59807648,
+      "runs": [
+        {
+          "entry_to_ready": 0.7749639998655766,
+          "qt_import": 0.0803157000336796,
+          "ui_import": 0.4222093999851495,
+          "construction_and_paint": 0.2724388998467475,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 10.68162459996529
+        },
+        {
+          "entry_to_ready": 0.50856600003317,
+          "qt_import": 0.06356499996036291,
+          "ui_import": 0.2899784999899566,
+          "construction_and_paint": 0.15502250008285046,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 6.353177699958906
+        },
+        {
+          "entry_to_ready": 0.6326818000525236,
+          "qt_import": 0.06669480004347861,
+          "ui_import": 0.3660959000699222,
+          "construction_and_paint": 0.1998910999391228,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 6.2918437998741865
+        }
+      ],
+      "first_seconds": 10.68162459996529,
+      "median_seconds": 6.353177699958906
+    },
+    "network-folder": {
+      "bytes": 4115887,
+      "runs": [
+        {
+          "entry_to_ready": 4.61414030008018,
+          "qt_import": 2.1878873000387102,
+          "ui_import": 1.4267740999348462,
+          "construction_and_paint": 0.9994789001066238,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 8.649097900139168
+        },
+        {
+          "entry_to_ready": 1.6444870000705123,
+          "qt_import": 0.5458928002044559,
+          "ui_import": 0.6297180999536067,
+          "construction_and_paint": 0.4688760999124497,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 3.8368015999440104
+        },
+        {
+          "entry_to_ready": 1.6565688999835402,
+          "qt_import": 0.5161522999405861,
+          "ui_import": 0.7220375000033528,
+          "construction_and_paint": 0.4183791000396013,
+          "title": "Let Me PDF This! - 2.0",
+          "engines_loaded": [],
+          "launch_to_ready": 3.2425498999655247
+        }
+      ],
+      "first_seconds": 8.649097900139168,
+      "median_seconds": 3.8368015999440104
+    }
+  }
+}

@@ -20,9 +20,14 @@ Implemented on v2-development:
 
 8. LMPT! public branding, transparent logo/PNG/ICO assets, application/taskbar icons
    and separate Windows packaging; internal `lmmt` imports and legacy app preserved.
+9. Manual-test refinements: accent colour, compact toolbar, text-insertion fix,
+   Word/Excel import in the packaged app, detailed import errors and deferred
+   engine loading.
 
-Next work:
+Outstanding (not implemented):
 
+- Single-file executable startup time; decide whether to ship the folder build.
+- PowerPoint import verification, and macro disabling to match Word/Excel.
 - Manual printer-driver, Office and cross-monitor DPI compatibility testing on
   supported Windows installations; broader real-world PDF fixtures.
 - Outline/form/signed-document compatibility, advanced colour management and more
@@ -32,6 +37,7 @@ Next work:
 - Portable project save/open, richer typography, signature library management and
   packaging/migration.
 - OCR and advanced text-layout selection, editing imported native annotations.
+- Page cropping, password protection, a published 2.0 release and a macOS build.
 
 Redaction is not implemented. Retire duplicated legacy conversion only after
 explicit approval and compatibility validation.

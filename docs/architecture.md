@@ -61,10 +61,10 @@ PDF handling, cache policy and thread/process boundaries remain future work.
 ## Development
 
 Install with python -m pip install -e . (or -e ".[office]" on Windows).
-Run model tests with src on PYTHONPATH:
-python -m unittest discover -s tests -v
+Run the test suite with python -m unittest discover -s tests -v.
 Office conversion additionally requires installed Microsoft Office or LibreOffice.
-No dependency installation or GUI launch is needed for the model tests.
+The document-model tests (tests/test_document.py) need only the standard library
+with src on PYTHONPATH.
 
 ## First browser milestone
 
@@ -277,7 +277,7 @@ The fixed vertical rail and three-pane splitter share one zero-margin central
 layout. QMainWindow's status bar sits below that whole layout. An explicit activity
 label accompanies the indeterminate progress bar; no percentage is presented as an
 estimate. Idle activity widgets are hidden. Import messages retain per-file counts
-and errors. Opacity sliders commit on release through the existing numeric controls.
+and errors. Value sliders commit on release.
 
 Print and compression first export an immutable snapshot into Workspace. Printing
 uses `export.printing` and a QPrinter configured by the native QPrintDialog, with a

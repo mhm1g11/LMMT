@@ -1,0 +1,63 @@
+# LMPT! 2.0 user guide
+
+## Import
+
+Click the Import icon to show or hide the source panel. Drop files onto its drop
+zone, click the zone to choose files, or press Ctrl+O. Failed files stay in the
+source list, marked **Failed** or **Unsupported format**; double-click one for the
+full error. Closing the application cancels queued imports but waits for a running
+conversion to finish.
+
+All inputs, including PDFs, are copied or converted into a temporary session folder.
+
+## Organise and save
+
+Drag source files to move their pages as a group. Drag thumbnails to reorder pages;
+Ctrl-click or Shift-click selects several. Right-click a source to remove it, or a
+thumbnail for page commands. Duplicates appear after each selected page. Blank A4
+pages are inserted after the current page.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+O | Import files |
+| Delete | Remove the selection in the focused pane |
+| Ctrl+D | Duplicate selected pages |
+| Ctrl+R / Ctrl+Shift+R | Rotate selected pages clockwise / counterclockwise |
+| Ctrl+Shift+B | Insert a blank page (thumbnail pane) |
+| Ctrl+E | Extract selected pages (thumbnail pane) |
+| Ctrl+Z | Undo |
+| Ctrl+Shift+Z or Ctrl+Y | Redo |
+| Ctrl+S | Save PDF |
+| Ctrl+P | Print |
+
+Save and Extract write new PDFs in current document order, keeping original page
+content without re-rendering it. Source files cannot be overwritten. Document-level
+outlines, existing digital signatures and interactive forms are not guaranteed to
+survive export.
+
+## Edit
+
+See [editing tools](editing.md) for text, images, signatures, highlighting and
+freehand drawing.
+
+## Print
+
+Choose Fit page, Actual size or Custom scaling, then use the system print dialog.
+Pages are printed from renderings of up to 300 DPI and include all edits. Actual or
+custom scaling may clip content outside the printable area.
+
+## Compress
+
+**Save compressed** assembles the edited document and offers:
+
+| Preset | Image handling |
+| --- | --- |
+| Lossless | Preserve pixels; optimise streams and duplicate objects |
+| Light | Up to 3200 pixels on the long edge; JPEG quality 90 |
+| Balanced | Up to 2200 pixels; JPEG quality 80 |
+| Maximum | Up to 1400 pixels; JPEG quality 65 |
+
+Lossy presets only re-encode ordinary RGB or greyscale images larger than 512
+pixels, and only when the result is smaller. Text, vector graphics, annotations and
+transparency are preserved. Compare **Current PDF** and **Compressed PDF** before
+saving; an already optimised file may show no reduction.
