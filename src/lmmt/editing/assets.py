@@ -23,11 +23,15 @@ def image_snapshot(path):
 
 class SignatureStore:
     def __init__(self, root=None):
-        self.root = Path(root) if root is not None else (
-            Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LMMT" / "signatures")
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home()))
+        self.root = Path(root) if root is not None else base / "LMPT" / "signatures"
+        # Read the former v2 location without moving or changing existing files.
+        self.legacy_root = base / "LMMT" / "signatures" if root is None else None
 
     def list(self):
-        return sorted(self.root.glob("*.png")) if self.root.exists() else []
+        paths = {p.name:p for p in self.legacy_root.glob("*.png")} if self.legacy_root else {}
+        paths.update({p.name:p for p in self.root.glob("*.png")})
+        return [paths[name] for name in sorted(paths)]
 
     def add(self, path):
         encoded, _ = image_snapshot(path)

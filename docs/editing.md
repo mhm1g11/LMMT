@@ -39,8 +39,11 @@ embedding with transparency. Editing selection borders and handles are excluded.
 Fonts are selected from the current computer; unavailable families may fall back
 to another installed font.
 
-Signatures are stored as lossless PNG files in %LOCALAPPDATA%/LMMT/signatures on
-Windows, or ~/LMMT/signatures when LOCALAPPDATA is absent. Identical images share
+Signatures are stored as lossless PNG files in %LOCALAPPDATA%/LMPT/signatures on
+Windows, or ~/LMPT/signatures when LOCALAPPDATA is absent. Existing signatures in
+the former LMMT/signatures location remain available without moving or changing
+those files. New signatures use LMPT/signatures; duplicate filenames prefer that
+new location. Identical images share
 one stored file. The library persists after the temporary document workspace closes;
 remove unwanted library PNG files locally. Each placed element contains its own
 image snapshot, so modifying or removing its imported image/library file does not
@@ -49,7 +52,7 @@ change elements already in the document.
 The document JSON representation preserves all element data, but the application
 does not yet have a project save/open interface. Save PDF embeds elements into page
 content; reimporting that PDF treats them as source content, rather than editable
-LMMT elements. Highlighting and freehand drawing are described below. Redaction is not implemented.
+LMPT! elements. Highlighting and freehand drawing are described below. Redaction is not implemented.
 
 
 The left rail uses packaged monochrome Lucide SVGs with hover, pressed and active
@@ -110,5 +113,5 @@ organisation and undo/redo.
 
 Native markup appears above page content, including inserted text/images; the
 preview uses the same layer order. Original PDF annotations remain part of the
-source document. Added LMMT markup retains its editable state in the document JSON
+source document. Added LMPT! markup retains its editable state in the document JSON
 representation; the application still has no project save/open interface.

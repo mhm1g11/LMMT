@@ -1,12 +1,16 @@
-# LMMT
-Let Me Merge This! A light-weight PDF converter and merger.
+# Let Me PDF This! (LMPT!)
+A compact PDF workspace for importing, organising, editing and exporting documents.
 
-The v2 foundation lives in src/lmmt; the existing application remains LMMT!.py.
+The v2 application is branded **Let Me PDF This! (LMPT!)**. Its internal package
+remains `lmmt`, and its launch command remains `python -m lmmt`. The legacy
+`LMMT!.py` application, packaging and logo files remain unchanged.
+
+<img src="src/lmmt/ui/assets/logo.png" alt="LMPT! application logo" width="160">
 See [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 Install development dependencies with python -m pip install -e ".[office]" on Windows.
 Run tests with src on PYTHONPATH: python -m unittest discover -s tests -v.
 
-## Launch LMMT 2.0
+## Launch LMPT! 2.0
 
 Use Python 3.10+ and install the package from this directory:
 
@@ -148,3 +152,30 @@ The shared Helvetica/Arial interface uses compact controls, opacity sliders, thi
 scrollbars and neutral rounded surfaces. The rail and three document panes share
 one workspace; the status bar sits underneath all four sections. High-DPI tests
 exercise scrolling, coordinates, editing and export at 200% display scaling.
+
+
+## Branding and Windows packaging
+
+The supplied `logo_lmpt.png` is retained as the original artwork. The transparent
+master and all release PNG/ICO assets are in `src/lmmt/ui/assets`; the window,
+taskbar and Windows executable use these assets. PNG sizes cover 16 through 512
+pixels, plus a 1024-pixel logo; the ICO contains 16, 24, 32, 48, 64, 128 and 256-pixel
+images with alpha transparency. Rebuild derived assets with:
+
+```powershell
+python tools/build_brand_assets.py
+```
+
+Install build tools and package v2 on Windows:
+
+```powershell
+python -m pip install -e ".[build,office]"
+python -m build --wheel --no-isolation
+python -m PyInstaller --clean --noconfirm "LMPT!.spec"
+```
+
+The executable is `dist/LMPT!.exe`; its display name, file properties and icon use
+the LMPT! branding. The wheel retains the distribution/import name `lmmt` and ships
+the same branding assets. `LMMT!.spec` continues to package the unchanged legacy app.
+See [branding and packaging](docs/branding.md) for asset provenance and storage
+compatibility.

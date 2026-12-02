@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QPushButton, QSplitter, QLabel, QScrollArea,
     QFileDialog, QProgressBar, QComboBox, QMenu, QMessageBox, QToolBar, QDialog, QAbstractItemView,
 )
+from lmmt.branding import WINDOW_TITLE, APP_NAME, app_icon
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
 from lmmt.conversion.workspace import Workspace
 from lmmt.document import Document
@@ -35,7 +36,8 @@ from lmmt.editing.geometry import centred_anchor, rotated_about_center
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Let Me Merge This! - 2.0")
+        self.setWindowTitle(WINDOW_TITLE)
+        self.setWindowIcon(app_icon())
         self.resize(1280, 820)
         self.document = Document()
         self.history = History(self.document)
@@ -812,7 +814,7 @@ class MainWindow(QMainWindow):
             return
         printer = QPrinter(QPrinter.PrinterMode.HighResolution)
         printer.setResolution(300)
-        printer.setDocName("LMMT document")
+        printer.setDocName(f"{APP_NAME} document")
         printer.setFullPage(True)
         dialog = QPrintDialog(printer, self)
         dialog.setMinMax(1, len(self.document.pages))

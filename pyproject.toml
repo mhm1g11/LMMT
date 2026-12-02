@@ -5,15 +5,17 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lmmt"
 version = "2.0.0.dev0"
-description = "Let Me Merge This document workspace"
+description = "Let Me PDF This! (LMPT!) document workspace"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["PySide6>=6.6", "pypdfium2>=4.28", "pypdf>=7.2,<8", "Pillow>=10"]
 
 [project.optional-dependencies]
+build = ["PyInstaller>=6.10,<7", "build>=1.2"]
 office = ["pywin32>=306; sys_platform == 'win32'"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"lmmt.ui" = ["icons/*.svg", "icons/LICENSE", "icons/README.md"]
+"lmmt.ui" = ["icons/*.svg", "icons/LICENSE", "icons/README.md", "assets/*.png", "assets/*.ico"]

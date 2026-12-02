@@ -1,4 +1,4 @@
-# LMMT 2.0 architecture
+# Let Me PDF This! (LMPT!) 2.0 architecture
 
 The existing LMMT!.py application and packaging remain unchanged. The new src/lmmt
 package includes the PySide6 document workspace launched with python -m lmmt.
@@ -307,3 +307,14 @@ sharing source/alias validation and atomic replacement with normal export. Expor
 print and compression do not enter undo history. pypdf 7.2.x APIs (including its
 image conversion/object storage internals) are covered by regression fixtures; the
 package declares the supported major version range.
+
+
+## Product identity and packaging
+
+`lmmt.branding` owns the LMPT! public names, application metadata, multi-resolution
+window icon and Windows taskbar identity. `python -m lmmt` configures this metadata
+before showing MainWindow. The internal package, distribution name and command do
+not change. PNG icons load from package bytes to support UNC paths, installed
+wheels and frozen applications. `LMPT!.spec` packages the v2 entry point and assets,
+with Windows version properties under `packaging/`. The legacy script, spec and
+logo assets are untouched. See [branding](branding.md) for details.

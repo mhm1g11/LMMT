@@ -19,3 +19,10 @@
 - Compression must preserve text/vector content and masks; never rasterize pages.
 - Guard every save against source/working paths and aliases; write atomically.
 - Keep continuous-page canvases bounded to the viewport and a small prefetch margin.
+
+- Public v2 branding is Let Me PDF This! (LMPT!). Keep the internal lmmt package,
+  distribution name and python -m lmmt launch command unchanged.
+- Keep LMMT!.spec, logo.png and logo.ico with the untouched legacy app.
+- V2 branding assets belong in src/lmmt/ui/assets; regenerate sizes with
+  tools/build_brand_assets.py. Package v2 with LMPT!.spec.
+- Preserve read access to existing LMMT signature libraries; new saves use LMPT.

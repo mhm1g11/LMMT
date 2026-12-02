@@ -1,4 +1,4 @@
-# Development roadmap
+# Let Me PDF This! (LMPT!) development roadmap
 
 Implemented on v2-development:
 
@@ -17,6 +17,9 @@ Implemented on v2-development:
 7. Continuous lazy page scrolling with thumbnail synchronisation, aligned workspace,
    explicit operation activity, native printing and four compression presets with
    size review. High-DPI, rendered output and source-protection tests included.
+
+8. LMPT! public branding, transparent logo/PNG/ICO assets, application/taskbar icons
+   and separate Windows packaging; internal `lmmt` imports and legacy app preserved.
 
 Next work:
 
