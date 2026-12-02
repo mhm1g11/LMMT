@@ -166,6 +166,15 @@ class DraftMarkup(QGraphicsPathItem):
 
 
 class PageCanvas(QGraphicsView):
+    activated = Signal()
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+    def focusInEvent(self, event):
+        self.activated.emit()
+        super().focusInEvent(event)
+
     created = Signal(str, object)
     notice = Signal(str)
     selection_mode_requested = Signal()
@@ -299,6 +308,7 @@ class PageCanvas(QGraphicsView):
             super().keyPressEvent(event)
 
     def mousePressEvent(self, event):
+        self.activated.emit()
         if self.mode in ("highlight","draw") and self.geometry and event.button() == Qt.MouseButton.LeftButton:
             scene = self.mapToScene(event.position().toPoint())
             if not self.sceneRect().contains(scene):

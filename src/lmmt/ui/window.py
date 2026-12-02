@@ -1,4 +1,4 @@
-"""Three-pane organiser with interactive text, image and signature overlays."""
+"""Continuous document workspace with interactive PDF-coordinate editing."""
 from collections import deque, OrderedDict
 from pathlib import Path
 
@@ -28,6 +28,7 @@ from lmmt.editing import add_annotation
 from lmmt.editing.assets import image_snapshot, SignatureStore
 from lmmt.ui.chrome import icon, ui_font, STYLE, ThumbnailDelegate
 from lmmt.ui.context import ContextToolbar
+from lmmt.ui.scrolling import DocumentScroll
 from lmmt.editing.geometry import centred_anchor, rotated_about_center
 
 
@@ -51,6 +52,7 @@ class MainWindow(QMainWindow):
         self.export_pool = QThreadPool(self)
         self.export_pool.setMaxThreadCount(1)
         self.export_task = None
+        self.output_dialog = None
         self.import_pool = QThreadPool(self)
         self.import_pool.setMaxThreadCount(1)
         self.render_pool = QThreadPool(self)
@@ -63,6 +65,7 @@ class MainWindow(QMainWindow):
         self.completed = 0
         self.total = 0
         self.failed = 0
+        self.page_sizes = {}
         self.preview_key = None
         self.wanted_preview = None
         self.thumbnail_ids = set()
@@ -104,6 +107,8 @@ class MainWindow(QMainWindow):
         self.thumbnails.setItemDelegate(ThumbnailDelegate(self.thumbnails))
         self.thumbnails.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.thumbnails.currentRowChanged.connect(self._selection_changed)
+        self.thumbnails.itemClicked.connect(
+            lambda item: self.scroll.go_to(item.data(Qt.ItemDataRole.UserRole)))
         self.thumbnails.itemSelectionChanged.connect(self._highlight_sources)
         self.sources.itemSelectionChanged.connect(lambda: self._source_clicked(None))
         self._organisation_actions()
@@ -112,7 +117,7 @@ class MainWindow(QMainWindow):
         right = QWidget()
         right.setMinimumWidth(400)
         layout = QVBoxLayout(right)
-        layout.setContentsMargins(6, 5, 6, 6)
+        layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(5)
         controls = QHBoxLayout()
         controls.setSpacing(5)
@@ -128,17 +133,13 @@ class MainWindow(QMainWindow):
         self.zoom.currentIndexChanged.connect(self._request_preview)
         controls.addWidget(self.zoom)
         layout.addLayout(controls)
-        self.preview = PageCanvas()
-        self.preview.markup_settings = self.tool_settings
-        self.preview.created.connect(self.add_markup)
-        self.preview.notice.connect(self.statusBar().showMessage)
-        self.preview.selection_mode_requested.connect(lambda: self.set_edit_mode("select"))
-        self.preview.changed.connect(self.change_element)
-        self.preview.delete_requested.connect(self.remove_element)
-        self.preview.selection_changed.connect(self._update_context)
-        self.scroll = QScrollArea()
-        self.scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.scroll.setWidget(self.preview)
+        self.empty_preview = self._make_canvas(None)
+        self.preview = self.empty_preview
+        self.scroll = DocumentScroll(self._make_canvas)
+        self.empty_preview.setParent(self.scroll.body)
+        self.empty_preview.setText("Import files to begin")
+        self.empty_preview.show()
+        self.scroll.visible_page.connect(self._visible_page_changed)
         layout.addWidget(self.scroll)
         self.splitter.addWidget(right)
         self.splitter.setSizes([250, 140, 840])
@@ -149,6 +150,9 @@ class MainWindow(QMainWindow):
             self.splitter.setCollapsible(i, False)
         self._source_width = 250
         self._build_icon_rail()
+        self.operation_label = QLabel()
+        self.operation_label.hide()
+        self.statusBar().addPermanentWidget(self.operation_label)
         self.progress = QProgressBar()
         self.progress.setMaximumWidth(160)
         self.progress.hide()
@@ -169,7 +173,15 @@ class MainWindow(QMainWindow):
         self.rail.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.rail.setIconSize(QSize(20, 20))
         self.rail.setFixedWidth(44)
-        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.rail)
+        self.rail.setOrientation(Qt.Orientation.Vertical)
+        workspace = QWidget()
+        row = QHBoxLayout(workspace)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.splitter.setParent(workspace)
+        row.addWidget(self.rail)
+        row.addWidget(self.splitter, 1)
+        self.setCentralWidget(workspace)
         self.rail_actions = {}
         definitions = [
             ("import", "folder-input", "Import - show / hide source files", self.toggle_sources),
@@ -183,9 +195,9 @@ class MainWindow(QMainWindow):
             ("undo", "undo-2", "Undo (Ctrl+Z)", self.undo),
             ("redo", "redo-2", "Redo (Ctrl+Shift+Z)", self.redo),
             None,
-            ("print", "printer", "Print - not available yet", None),
+            ("print", "printer", "Print (Ctrl+P)", self.print_pdf),
             ("save", "save", "Save PDF (Ctrl+S)", lambda: self.save_pdf(False)),
-            ("compress", "file-archive", "Save compressed - not available yet", None),
+            ("compress", "file-archive", "Save compressed PDF", self.compress_pdf),
         ]
         for definition in definitions:
             if definition is None:
@@ -228,7 +240,8 @@ class MainWindow(QMainWindow):
         self.drop_zone.setMaximumHeight(16777215 if empty else 110)
         self.rail_actions["undo"].setEnabled(self.history.can_undo)
         self.rail_actions["redo"].setEnabled(self.history.can_redo)
-        self.rail_actions["save"].setEnabled(bool(self.document.pages) and self.export_task is None)
+        for key in ("save", "print", "compress"):
+            self.rail_actions[key].setEnabled(bool(self.document.pages) and self.export_task is None)
         ready = bool(self.preview.geometry and self.preview.page_id
                      and self.preview_key == self.wanted_preview)
         for action in self.mode_buttons.values():
@@ -256,11 +269,23 @@ class MainWindow(QMainWindow):
             return
         path, item = self.pending.popleft()
         item.setText(f"{Path(path).name}  -  Converting...")
-        self.progress.show()
-        self.progress.setRange(0, 0)
+        self._operation_progress("Importing")
         self.statusBar().showMessage(
             f"Importing {self.completed + 1}/{self.total}: {Path(path).name}")
-        task = Task((path, item), lambda: self.workspace.import_file(path))
+        def convert():
+            from pypdf import PdfReader
+            source, count = self.workspace.import_file(path)
+            with source.pdf_path.open("rb") as stream:
+                reader = PdfReader(stream)
+                if reader.is_encrypted:
+                    reader.decrypt("")
+                sizes = []
+                for page in reader.pages:
+                    box, media = page.cropbox, page.mediabox
+                    sizes.append((min(box.right,media.right)-max(box.left,media.left),
+                                  min(box.top,media.top)-max(box.bottom,media.bottom), page.rotation))
+            return source, count, sizes
+        task = Task((path, item), convert)
         task.signals.done.connect(self._import_done, Qt.ConnectionType.QueuedConnection)
         self.import_task = task
         self.import_pool.start(task)
@@ -275,50 +300,87 @@ class MainWindow(QMainWindow):
             item.setText(f"{Path(path).name}  -  Failed")
             item.setToolTip(f"{path}\n{error}")
         elif not self.closing:
-            source, count = result
+            source, count, sizes = result
+            self.page_sizes.update({(source.id, i): tuple(map(float, size)) for i,size in enumerate(sizes)})
             item.setData(Qt.ItemDataRole.UserRole, source.id)
             self.apply_document(self.document.add_source(source, count))
         if self.pending and not self.closing:
             self._start_import()
         else:
-            self.progress.setRange(0, max(1, self.total))
-            self.progress.setValue(self.completed)
+            self._operation_progress()
             self.statusBar().showMessage(
                 f"{self.completed}/{self.total} imported  -  {self.failed} failed"
                 + ("  -  Hover over failed files for details" if self.failed else ""))
 
-    def _selection_changed(self, row):
-        self.preview_key = None
-        self.preview.clear()
-        self.preview.setText("Loading...")
+    def _make_canvas(self, page_id):
+        canvas = PageCanvas()
+        canvas.markup_settings = self.tool_settings
+        canvas.created.connect(self.add_markup)
+        canvas.notice.connect(self.statusBar().showMessage)
+        canvas.selection_mode_requested.connect(lambda: self.set_edit_mode("select"))
+        canvas.changed.connect(self.change_element)
+        canvas.delete_requested.connect(self.remove_element)
+        canvas.selection_changed.connect(self._update_context)
+        canvas.activated.connect(lambda: self._activate_canvas(page_id))
+        return canvas
+
+    def _activate_canvas(self, page_id):
+        row = self._row_for_id(page_id)
+        if row is not None and self.preview is not self.scroll.canvases.get(page_id):
+            self._visible_page_changed(row)
+
+    def _visible_page_changed(self, row):
+        if self.closing or row >= len(self.document.pages):
+            return
+        from PySide6.QtCore import QItemSelectionModel
+        self.thumbnails.blockSignals(True)
+        self.thumbnails.setCurrentRow(row, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        self.thumbnails.scrollToItem(self.thumbnails.item(row))
+        self.thumbnails.blockSignals(False)
+        self.scroll.active_id = self.document.pages[row].id
+        self._highlight_sources()
         self._request_preview()
 
+    def _selection_changed(self, row):
+        self._request_preview()
+        if 0 <= row < len(self.document.pages):
+            self.scroll.go_to(self.document.pages[row].id)
+
+    def _page_key(self, page):
+        size = self.scroll.viewport().size()
+        box = (max(32, size.width()-24), max(32,size.height()-24)) if self.zoom.currentIndex() == 0 else None
+        return (page.id, self.zoom.currentText(), box, page.rotation, self.devicePixelRatioF())
+
     def _request_preview(self, *args):
+        self.scroll.configure(self.document.pages, self.page_sizes, self.zoom.currentText())
         row = self.thumbnails.currentRow()
         if row < 0 or row >= len(self.document.pages):
-            self.wanted_preview = None
-            self.preview_key = None
-            self.preview.clear()
-            self.preview.setText("No page selected")
-            self.preview.adjustSize()
+            self.preview = self.empty_preview
+            self.empty_preview.show()
+            self.wanted_preview = self.preview_key = None
             return
+        self.empty_preview.hide()
         page = self.document.pages[row]
         dpr = self.devicePixelRatioF()
         if dpr != self._last_dpr:
             self._last_dpr = dpr
+            self.scroll.signature = None
             self.thumbnail_ids.clear()
             for index in range(self.thumbnails.count()):
                 self.thumbnails.item(index).setIcon(QIcon())
-        if self.zoom.currentIndex() == 0:
-            size = self.scroll.viewport().size()
-            box = (max(32, size.width() - 24), max(32, size.height() - 24))
-        else:
-            # PDFium resolves the exact aspect ratio; zoom uses a 72-DPI page box.
-            box = None
-        self.wanted_preview = (page.id, self.zoom.currentText(), box, page.rotation, dpr)
+        self.scroll.active_id = page.id
+        canvas = self.scroll.materialize(page.id)
+        if self.preview is not canvas:
+            self.preview.cancel_gesture()
+        self.preview = canvas
+        self.wanted_preview = self._page_key(page)
+        self.preview_key = self.scroll.keys.get(page.id)
         self.preview.setEnabled(self.preview_key == self.wanted_preview)
+        self.preview.mode = self.edit_mode
         if self.preview_key == self.wanted_preview:
             self.preview.refresh_elements(page)
+        if self.edit_mode in ("highlight", "draw"):
+            self._markup_cursor()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -350,6 +412,16 @@ class MainWindow(QMainWindow):
         if self.wanted_preview and self.wanted_preview != self.preview_key:
             self._start_render("preview", self.wanted_preview)
             return
+        self.scroll.trim()
+        for row in self.scroll.visible_indices():
+            page = self.document.pages[row]
+            self.scroll.materialize(page.id)
+            key = self._page_key(page)
+            if self.scroll.keys.get(page.id) != key:
+                self._start_render("preview", key)
+                return
+            self.scroll.canvases[page.id].refresh_elements(page)
+            self.scroll.canvases[page.id].mode = self.edit_mode
         visible = list(self._visible_rows())
         keep = {self.document.pages[r].id for r in visible}
         for page_id in self.thumbnail_ids - keep:
@@ -424,17 +496,19 @@ class MainWindow(QMainWindow):
         if kind == "thumbnail" and len(key) > 5 and key[5] != self.devicePixelRatioF():
             return
         if kind == "preview":
-            if key != self.wanted_preview:
+            canvas = self.scroll.canvases.get(key[0])
+            if canvas is None or key != self._page_key(self.document.pages[row]):
                 return
-            self.preview_key = key
+            self.scroll.keys[key[0]] = key
             if error:
-                self.preview.setText(f"Preview unavailable\n{error}")
-                self.preview.adjustSize()
+                canvas.setText(f"Preview unavailable\n{error}")
             else:
                 bitmap, geometry, text_map = image
-                self.preview.set_page(bitmap, geometry, self.document.pages[row], text_map)
-                self.preview.mode = self.edit_mode
-                self.preview.setEnabled(True)
+                canvas.set_page(bitmap, geometry, self.document.pages[row], text_map)
+                canvas.mode = self.edit_mode
+                canvas.setEnabled(True)
+            if canvas is self.preview:
+                self.preview_key = key
                 self._update_controls()
         else:
             row = self._row_for_id(key[0])
@@ -457,9 +531,13 @@ class MainWindow(QMainWindow):
         if self.cleaned:
             self.timer.stop()
             self.preview.scene().blockSignals(True)
+            for canvas in self.scroll.canvases.values():
+                canvas.scene().blockSignals(True)
             event.accept()
         else:
             self.closing = True
+            if self.output_dialog is not None:
+                self.output_dialog.reject()
             self.preview.cancel_gesture()
             self.pending.clear()
             self.setEnabled(False)
@@ -626,7 +704,7 @@ class MainWindow(QMainWindow):
             self.thumbnails.setCurrentRow(first, QItemSelectionModel.SelectionFlag.NoUpdate)
             self.thumbnails.scrollToItem(self.thumbnails.item(first))
         self.thumbnails.blockSignals(False)
-        self._request_preview()
+        self._selection_changed(first if first is not None else -1)
 
     def _organisation_actions(self):
         def action(widget, text, shortcut, callback):
@@ -652,6 +730,7 @@ class MainWindow(QMainWindow):
             widget.customContextMenuRequested.connect(
                 lambda position, w=widget, a=actions: self._context_menu(w, a, position))
         for text, shortcut, callback in (
+                ("Print", "Ctrl+P", self.print_pdf),
                 ("Undo", "Ctrl+Z", self.undo), ("Redo", "Ctrl+Shift+Z", self.redo),
                 ("Redo", "Ctrl+Y", self.redo), ("Save PDF", "Ctrl+S", lambda: self.save_pdf(False))):
             a = QAction(text, self)
@@ -667,6 +746,19 @@ class MainWindow(QMainWindow):
         for action in actions:
             menu.addAction(action)
         menu.exec(widget.viewport().mapToGlobal(position))
+
+    def _operation_progress(self, operation=None):
+        if self.export_task:
+            operation = getattr(self.export_task, "operation", "Exporting")
+        elif self.import_task or (operation == "Importing"):
+            operation = "Importing"
+        self.operation_label.setText(operation+"..." if operation else "")
+        self.operation_label.setVisible(operation is not None)
+        self.progress.setVisible(operation is not None)
+        if operation:
+            self.progress.setRange(0, 0)
+            self.progress.setFormat(operation+"...")
+            self.progress.setToolTip(operation+" documents; completion is reported in the status bar")
 
     def save_pdf(self, extract=False):
         if self.export_task or not self.document.pages:
@@ -690,14 +782,17 @@ class MainWindow(QMainWindow):
         task = Task(str(path), lambda: export_pdf(document, path, ids, protected))
         task.signals.done.connect(self._export_done, Qt.ConnectionType.QueuedConnection)
         self.export_task = task
+        task.operation = "Exporting"
         self.save_button.setEnabled(False)
-        self.statusBar().showMessage("Saving PDF...")
+        self._operation_progress("Exporting")
+        self.statusBar().showMessage("Exporting PDF...")
         self.export_pool.start(task)
 
     @Slot(object, object, str)
     def _export_done(self, path, result, error):
         self.export_task = None
-        self.save_button.setEnabled(True)
+        self._operation_progress()
+        self._update_controls()
         if self.closing:
             return
         if error:
@@ -706,6 +801,94 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().showMessage(f"Saved {path}")
 
+
+    def print_pdf(self):
+        if self.export_task or not self.document.pages:
+            return
+        from PySide6.QtPrintSupport import QPrinter, QPrintDialog, QAbstractPrintDialog
+        from lmmt.ui.output import PrintOptions
+        options = PrintOptions(self)
+        if options.exec() != QDialog.DialogCode.Accepted:
+            return
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setResolution(300)
+        printer.setDocName("LMMT document")
+        printer.setFullPage(True)
+        dialog = QPrintDialog(printer, self)
+        dialog.setMinMax(1, len(self.document.pages))
+        dialog.setOption(QAbstractPrintDialog.PrintDialogOption.PrintPageRange, True)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._prepare_output("print", (printer, options.scaling.currentText(), options.percent.value()))
+
+    def compress_pdf(self):
+        if self.document.pages and not self.export_task:
+            self._prepare_output("compress")
+
+    def _prepare_output(self, kind, options=None):
+        from uuid import uuid4
+        path = self.workspace.path / (uuid4().hex+".pdf")
+        document = self.document
+        task = Task((kind, path, document, options), lambda: export_pdf(document, path))
+        task.operation = "Exporting"
+        task.signals.done.connect(self._prepared_output, Qt.ConnectionType.QueuedConnection)
+        self.export_task = task
+        self._operation_progress("Exporting")
+        self.statusBar().showMessage("Preparing PDF with all edits and annotations...")
+        self._update_controls()
+        self.export_pool.start(task)
+
+    def _prepared_output(self, token, result, error):
+        kind, path, document, options = token
+        self.export_task = None
+        self._operation_progress()
+        if self.closing:
+            return
+        if error:
+            path.unlink(missing_ok=True)
+            QMessageBox.warning(self, "Could not prepare PDF", error)
+            return
+        if kind == "print":
+            from lmmt.export.printing import print_pdf
+            printer, scaling, percent = options
+            task = Task("Print job", lambda: print_pdf(path, printer, scaling, percent))
+            task.operation = "Printing"
+            task.signals.done.connect(lambda token, value, error: self._output_finished(path, "Print job sent", error))
+            self.export_task = task
+            self._operation_progress("Printing")
+            self.export_pool.start(task)
+        else:
+            from lmmt.ui.output import CompressionDialog
+            from lmmt.export.pdf import copy_pdf
+            dialog = CompressionDialog(path, self)
+            dialog.busy_changed.connect(lambda busy: self._operation_progress("Compressing" if busy else None))
+            self._operation_progress("Compressing")
+            self.output_dialog = dialog
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted and not self.closing
+            self.output_dialog = None
+            if accepted:
+                protected = tuple(self.workspace.protected_paths)
+                candidate, destination = dialog.candidate, dialog.destination
+                task = Task(destination, lambda: copy_pdf(document, candidate, destination, protected))
+                task.operation = "Exporting"
+                task.signals.done.connect(lambda token, value, error: self._output_finished(candidate, "Saved "+str(destination), error))
+                self.export_task = task
+                self._operation_progress("Exporting")
+                self.export_pool.start(task)
+            else:
+                self._operation_progress()
+                self.statusBar().showMessage("Compression cancelled")
+            path.unlink(missing_ok=True)
+        self._update_controls()
+
+    def _output_finished(self, temporary, message, error):
+        temporary.unlink(missing_ok=True)
+        self.export_task = None
+        self._operation_progress()
+        self._update_controls()
+        if not self.closing:
+            self.statusBar().showMessage(error or message)
+            if error:
+                QMessageBox.warning(self, "Output failed", error)
 
     def set_edit_mode(self, mode):
         if mode not in ("select", "text", "image", "signature", "highlight", "draw"):

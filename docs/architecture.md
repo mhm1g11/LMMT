@@ -1,7 +1,7 @@
 # LMMT 2.0 architecture
 
 The existing LMMT!.py application and packaging remain unchanged. The new src/lmmt
-package includes the read-only PySide6 browser launched with python -m lmmt.
+package includes the PySide6 document workspace launched with python -m lmmt.
 
 ## Boundaries
 
@@ -10,8 +10,8 @@ package includes the read-only PySide6 browser launched with python -m lmmt.
 | ui | PySide6 views/controller; submit state changes, schedule workers |
 | document | Immutable Document, Page, SourceReference and Annotation records |
 | conversion | Reused Office COM / LibreOffice fallback and Pillow conversion |
-| rendering | Renderer protocol; future pypdfium2 rasterization to Pillow images |
-| editing | Model edits now; future pypdf operations on working copies |
+| rendering | PDFium rasterization, page geometry and text character boxes |
+| editing | PDF-coordinate elements, geometry, paint and immutable edit commands |
 | export | Exporter protocol and pypdf assembly to a separate destination |
 | history | Immutable document snapshots for undo/redo |
 
@@ -31,8 +31,7 @@ page IDs. Source IDs must exist and IDs are unique within their owning collectio
 SourceReference stores an absolute original path and the read-only PDF representation.
 The model records references only: it neither opens files nor verifies page counts.
 The workspace import service validates existence, PDF readability and page counts.
-Office/image inputs convert into a session workspace; PDF inputs may be referenced
-directly. The session owner retains converted files as long as any history
+Office/image inputs convert into a session workspace; PDF inputs are copied into the session workspace. The session owner retains converted files as long as any history
 snapshot references them and clean the workspace on close.
 
 Annotation payloads are immutable JSON text. editing.elements defines schema version 1
@@ -193,8 +192,8 @@ Optional version-1 payload fields bold/italic (default false) and opacity (defau
 are backwards compatible with existing elements. Their types/ranges are validated.
 The shared painter applies them in interactive rendering, thumbnails and export.
 Context controls refresh only when selection/payload changes and use a fixed-height
-row, avoiding fit-to-page jumps when selection changes. Highlight/drawing controls are now active as described below; Print and Save
-compressed remain disabled.
+row, avoiding fit-to-page jumps when selection changes. Highlight/drawing controls,
+printing and compressed save are active.
 
 ui.chrome provides Helvetica/Arial font fallback and a neutral shared stylesheet.
 Lucide 0.468.0 SVGs and the full upstream license ship as package data. A QIconEngine
@@ -251,5 +250,60 @@ Regressions cover actual text ranges, reverse/multi-line selection, source-rotat
 reading order, scanned-page rectangle mode, gesture cancellation, selection/deletion,
 stroke restyling, snapshot/JSON persistence, native structure and rendered comparisons
 on eight source/model rotation combinations with offset crops. Original vector
-content and text remain intact. Print/compressed save remain disabled; redaction
-is not implemented.
+content and text remain intact. Redaction is not implemented.
+
+
+## Continuous scrolling and output services
+
+`ui.scrolling.DocumentScroll` lays out lightweight placeholders using cropped source
+sizes and intrinsic rotations collected in the import worker. Model rotation and
+zoom determine logical sizes. A visible-page calculation uses ordered vertical
+positions; the page with the largest visible height drives thumbnail selection.
+Thumbnail selection scrolls without feeding back into selection. Page IDs anchor
+layout changes. Empty state uses a persistent canvas independent of released pages.
+
+Only visible pages, a one-page prefetch margin and the active page retain canvases,
+base rasters, scene items and text boxes. Offscreen canvases are released. Render
+keys include page ID, zoom/fit box, rotation and DPR; stale jobs cannot replace a
+newer page render. Annotation edits update retained scene items without rerendering
+the background. The active `MainWindow.preview` aliases the current canvas so the
+existing editing controller and contextual toolbar continue to operate on page IDs.
+Pointer/focus activation selects the clicked page; gestures are cancelled on changes.
+Wheel events propagate to the outer document scroll area. Raster requests remain
+serialized and detached from Qt widgets. Logical dimensions remain separate from
+physical high-DPI bitmap pixels.
+
+The fixed vertical rail and three-pane splitter share one zero-margin central
+layout. QMainWindow's status bar sits below that whole layout. An explicit activity
+label accompanies the indeterminate progress bar; no percentage is presented as an
+estimate. Idle activity widgets are hidden. Import messages retain per-file counts
+and errors. Opacity sliders commit on release through the existing numeric controls.
+
+Print and compression first export an immutable snapshot into Workspace. Printing
+uses `export.printing` and a QPrinter configured by the native QPrintDialog, with a
+small preceding scaling dialog. A worker paints the prepared PDF's rotated/cropped
+page appearances (including annotations), respects ranges/reverse order and centres
+fit/actual/custom output in the chosen printable rectangle. Print rasters are up to
+300 DPI with an 8192-pixel edge cap; saved PDF content never passes through this path.
+Cleanup waits for the print worker on close. Physical driver behaviour needs manual
+verification; tests render into Qt's PDF printer and cover native-dialog cancellation.
+
+`export.compression` clones the assembled PDF with pypdf and operates on image
+objects/content streams. Lossless recompresses eligible raw/Flate image bytes;
+lossy presets downsample/re-encode eligible DeviceRGB/DeviceGray 8-bit images.
+Images with masks, custom decoding/colour spaces and unsupported encodings are
+preserved. Indirect image-object replacement keeps all resource references intact,
+including nested Forms/annotation appearances. Inline images remain unchanged.
+Content streams are Flate-compressed and duplicate/unreferenced objects removed.
+Text, fonts, vector operators, annotation dictionaries/appearances, crops and
+rotations remain intact. No page is rasterised. If optimisation grows the PDF,
+the original assembled snapshot becomes the candidate instead.
+
+`ui.output.CompressionDialog` runs one compression worker at a time, disables Save
+until the current preset completes and displays both sizes and reduction before
+opening the save dialog. Cancellation defers cleanup asynchronously until completion.
+Prepared/candidate files live in Workspace. Final output uses `export.pdf.copy_pdf`,
+sharing source/alias validation and atomic replacement with normal export. Export,
+print and compression do not enter undo history. pypdf 7.2.x APIs (including its
+image conversion/object storage internals) are covered by regression fixtures; the
+package declares the supported major version range.

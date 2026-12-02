@@ -1,9 +1,9 @@
 """Selection-aware controls; changes are committed through the document controller."""
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QFontComboBox, QDoubleSpinBox, QSpinBox,
-    QToolButton, QComboBox, QColorDialog, QLabel,
+    QToolButton, QComboBox, QColorDialog, QLabel, QSlider,
 )
 from lmmt.ui.chrome import icon
 
@@ -69,6 +69,8 @@ class ContextToolbar(QWidget):
         self.rotation.setKeyboardTracking(False)
         self.rotation.setToolTip("Clockwise rotation about centre")
         image.addWidget(QLabel("Opacity"))
+        self.opacity_slider = self._opacity_slider(self.opacity)
+        image.addWidget(self.opacity_slider)
         image.addWidget(self.opacity)
         image.addWidget(QLabel("Rotation"))
         image.addWidget(self.rotation)
@@ -89,8 +91,10 @@ class ContextToolbar(QWidget):
             opacity.setToolTip("Opacity")
             row.addWidget(colour)
             row.addWidget(QLabel("Opacity"))
+            slider = self._opacity_slider(opacity)
+            row.addWidget(slider)
             row.addWidget(opacity)
-            controls = dict(group=group, colour=colour, opacity=opacity)
+            controls = dict(group=group, colour=colour, opacity=opacity, slider=slider)
             if tool == "highlight":
                 mode = QComboBox()
                 mode.addItem("Text", "text")
@@ -131,6 +135,18 @@ class ContextToolbar(QWidget):
         self.rotation.valueChanged.connect(lambda value: self.emit_change(view_rotation=value))
         self.colour.clicked.connect(self.choose_colour)
         self.refresh(None)
+
+    @staticmethod
+    def _opacity_slider(spin):
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(0,100)
+        slider.setFixedWidth(64)
+        slider.setTracking(False)
+        slider.setToolTip("Opacity")
+        slider.valueChanged.connect(spin.setValue)
+        spin.valueChanged.connect(slider.setValue)
+        slider.setValue(spin.value())
+        return slider
 
     def emit_change(self, **changes):
         if not self.loading and self.selection_key:

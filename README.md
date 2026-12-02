@@ -80,7 +80,7 @@ reposition or use the lower-right handle to resize. The contextual bar above the
 preview edits text style or image opacity/rotation. Double-click text to edit its
 content. Images and signatures resize proportionally and preserve transparency.
 Undo/redo includes all edits. Highlight and Free draw provide PDF-coordinate gestures and contextual settings.
-Print and compressed save remain disabled.
+Print and Save compressed are available on the icon rail; see below.
 
 See [editing tools and signature storage](docs/editing.md) for details.
 
@@ -95,3 +95,56 @@ Click the active tool again or press Esc to select existing markup. Use contextu
 controls to restyle it, or Delete/the trash icon to remove it. Each completed drag
 is one undo operation. Save and Extract preserve highlights and ink as native
 vector PDF annotations. See [editing guide](docs/editing.md) for details.
+
+
+## Scroll, print and compress
+
+Launch the current interface with `python -m lmmt` after `python -m pip install -e .`
+(or `-e ".[office]"` for Windows Office support). The legacy `LMMT!.py` entry point
+is preserved.
+
+Scroll vertically through the complete document in the right pane. The most visible
+page selects its thumbnail; clicking a thumbnail scrolls to that page. Background
+rendering retains interactive canvases only near the viewport. Fit page and explicit
+zoom apply across the document; edits remain attached to their page IDs.
+
+Import progress is labelled **Importing** and the status text identifies the file and
+queue position. **Exporting**, **Compressing** and **Printing** have their own activity
+labels. The activity bar is hidden when idle; it represents activity rather than an
+estimated percentage of work.
+
+**Print** (`Ctrl+P`) offers Fit page, Actual size or Custom scaling, followed by the
+native system print dialog for printer, page range, paper size and orientation.
+The job includes all edits and annotations. Printing uses PDFium page appearances
+at up to 300 DPI (8192-pixel edge limit), centred within the selected printable area.
+Actual size/custom scaling may clip content outside that area. Physical printer
+output depends on the selected driver; automated checks use Qt's PDF print device.
+This print-device rendering does not affect saved PDFs.
+
+**Save compressed** assembles the current edited PDF, then offers:
+
+| Preset | Image handling |
+| --- | --- |
+| Lossless | Preserve pixels; optimise streams and duplicate objects |
+| Light | Up to 3200 pixels on the long edge; JPEG quality 90 |
+| Balanced | Up to 2200 pixels; JPEG quality 80 |
+| Maximum | Up to 1400 pixels; JPEG quality 65 |
+
+Lossy presets optimise ordinary RGB/greyscale images larger than 512 pixels only
+when their new encoding is smaller. Transparency/masks, unusual colour spaces,
+inline images and unsupported encodings remain intact. All presets compress page
+streams and remove duplicate/unreferenced objects. Searchable text, vector graphics
+and annotations remain PDF objects; complete pages are never rasterised.
+
+Review **Current PDF**, **Compressed PDF** and **Reduction** before choosing Save.
+Current PDF means the assembled edited document, not the sum of input file sizes.
+Already optimised PDFs may show 0% reduction; a larger result is never offered.
+Save writes a separate destination atomically. Original files, session PDFs and
+source aliases remain protected. Temporary print/compression files are removed after
+use or when the session closes; closing a compression dialog waits asynchronously
+for its active worker before cleanup.
+
+The shared Helvetica/Arial interface uses compact controls, opacity sliders, thin
+scrollbars and neutral rounded surfaces. The rail and three document panes share
+one workspace; the status bar sits underneath all four sections. High-DPI tests
+exercise scrolling, coordinates, editing and export at 200% display scaling.

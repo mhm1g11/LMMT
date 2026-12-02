@@ -53,7 +53,8 @@ LMMT elements. Highlighting and freehand drawing are described below. Redaction 
 
 
 The left rail uses packaged monochrome Lucide SVGs with hover, pressed and active
-states. Print and Save compressed remain disabled. Highlight and Free draw are enabled
+states. Print and Save compressed include all edits; see the README for output
+options and compression presets. Highlight and Free draw are enabled
 when a page preview is ready. The thumbnail panel stays between 130 and 150 logical pixels, with centred
 previews/page numbers; right-click for page organisation commands. Source names
 truncate in the list and show their full paths on hover. The UI requests Helvetica

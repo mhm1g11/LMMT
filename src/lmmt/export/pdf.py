@@ -9,13 +9,7 @@ from pypdf import PdfReader, PdfWriter
 def export_pdf(document, destination, page_ids=None, protected_paths=()):
     from lmmt.document.organisation import selected_pages
 
-    destination = Path(destination).resolve()
-    protected = set(Path(p).resolve() for p in protected_paths)
-    protected.update(p for s in document.sources for p in (s.original_path, s.pdf_path))
-    for path in protected:
-        if destination == path or (destination.exists() and path.exists()
-                                   and destination.samefile(path)):
-            raise ValueError("Cannot overwrite a source or working PDF")
+    destination = checked_destination(document, destination, protected_paths)
     pages = document.pages if page_ids is None else selected_pages(document, page_ids)
     if not pages:
         raise ValueError("Select at least one page to export")
@@ -55,6 +49,34 @@ def export_pdf(document, destination, page_ids=None, protected_paths=()):
                                     delete=False) as handle:
                 temporary = Path(handle.name)
                 writer.write(handle)
+        os.replace(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def checked_destination(document, destination, protected_paths=()):
+    """Shared source/alias guard for every save workflow."""
+    destination = Path(destination).resolve()
+    protected = set(Path(p).resolve() for p in protected_paths)
+    protected.update(p for s in document.sources for p in (s.original_path, s.pdf_path))
+    for path in protected:
+        if destination == path or (destination.exists() and path.exists()
+                                   and destination.samefile(path)):
+            raise ValueError("Cannot overwrite a source or working PDF")
+    return destination
+
+
+def copy_pdf(document, source, destination, protected_paths=()):
+    """Atomically save a prepared PDF with the same source protection as export."""
+    import shutil
+    destination = checked_destination(document, destination, protected_paths)
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf", delete=False) as handle:
+            temporary = Path(handle.name)
+            with Path(source).open("rb") as stream:
+                shutil.copyfileobj(stream, handle)
         os.replace(temporary, destination)
     finally:
         if temporary is not None:

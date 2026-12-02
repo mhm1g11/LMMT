@@ -101,7 +101,7 @@ class InterfaceTests(unittest.TestCase):
                 self.wait_for(lambda: window.preview_key is not None)
                 self.assertLess(len(window.thumbnail_ids), 60)
                 old_key = window.preview_key
-                window.centralWidget().setSizes([300, 240, 600])
+                window.splitter.setSizes([300, 240, 600])
                 self.wait_for(lambda: window.preview_key != old_key)
                 window.thumbnails.setCurrentRow(30)
                 self.wait_for(lambda: window.preview_key is not None

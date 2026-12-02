@@ -83,7 +83,7 @@ class RedesignTests(unittest.TestCase):
             self.assertFalse(action.icon().isNull())
             self.assertTrue(action.toolTip())
         for key in ("print", "compress"):
-            self.assertFalse(w.rail_actions[key].isEnabled())
+            self.assertTrue(w.rail_actions[key].isEnabled())
         self.assertTrue(w.rail_actions["highlight"].isEnabled())
         self.assertTrue(w.rail_actions["draw"].isEnabled())
         before = w.document

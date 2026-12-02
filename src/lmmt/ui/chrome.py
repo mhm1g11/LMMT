@@ -1,5 +1,6 @@
 """Compact, resolution-independent UI chrome and vendored Lucide icons."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from PySide6.QtCore import Qt, QSize, QRect, QRectF
 from PySide6.QtGui import QIcon, QFont, QColor, QPixmap, QPainter, QIconEngine
 from PySide6.QtWidgets import QStyledItemDelegate, QStyle
@@ -52,6 +53,12 @@ def ui_font():
     return font
 
 
+# QSS image loading cannot use our byte-based QIconEngine. Local SVG copies
+# also work when the installed package lives on a UNC share. Kept until exit.
+_STYLE_ASSETS = TemporaryDirectory(prefix="lmmt-theme-")
+for _name in ("chevron-down", "chevron-up"):
+    (Path(_STYLE_ASSETS.name) / f"{_name}.svg").write_bytes((ICON_ROOT / f"{_name}.svg").read_bytes())
+
 STYLE = """
 QMainWindow, QWidget { background: #f5f5f5; color: #30343a; }
 QToolBar { border: 0; spacing: 3px; background: #fafafa; padding: 4px; }
@@ -73,10 +80,40 @@ QSplitter::handle { background: #dedfe1; width: 2px; }
 QProgressBar { border: 0; border-radius: 3px; background: #e1e3e6; color: #30343a;
                text-align: center; max-height: 16px; }
 QProgressBar::chunk { background: #b5bcc4; border-radius: 3px; }
+QScrollBar:vertical { width: 7px; background: transparent; margin: 2px; }
+QScrollBar:horizontal { height: 7px; background: transparent; margin: 2px; }
+QScrollBar::handle { background: #b7bbc1; border-radius: 2px; min-height: 28px; min-width: 28px; }
+QScrollBar::handle:hover { background: #8c939d; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QComboBox, QDoubleSpinBox, QSpinBox { border: 0; border-radius: 5px; background: #e8e9ec; min-height: 22px; padding: 2px 6px; }
+QComboBox:hover, QDoubleSpinBox:hover, QSpinBox:hover { background: #e0e2e6; }
+QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus { background: #dce2e9; }
+QComboBox { padding-right: 20px; }
+QComboBox::down-arrow { image: url("$ASSETS/chevron-down.svg"); width: 12px; height: 12px; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url("$ASSETS/chevron-up.svg"); width: 10px; height: 9px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url("$ASSETS/chevron-down.svg"); width: 10px; height: 9px; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px; border: 0; }
+QComboBox QAbstractItemView { background: #fafafa; border: 1px solid #e0e2e5; border-radius: 6px; padding: 4px; selection-background-color: #dce2e9; selection-color: #30343a; outline: 0; }
+QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 16px; border: 0; background: transparent; }
+QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 16px; border: 0; background: transparent; }
+QMenu { background: #fafafa; border: 1px solid #e0e2e5; border-radius: 7px; padding: 5px; }
+QMenu::item { padding: 6px 22px; border-radius: 4px; }
+QMenu::item:selected { background: #dce2e9; }
+QMenu::item:disabled { color: #a6a8ad; }
+QMenu::separator { height: 1px; background: #e5e6e9; margin: 4px 8px; }
+QSlider::groove:horizontal { height: 4px; background: #d5d9de; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #858f9e; border-radius: 2px; }
+QSlider::handle:horizontal { background: #fafafa; border: 1px solid #c8cdd4; width: 12px; margin: -5px 0; border-radius: 6px; }
+QSlider::handle:horizontal:hover { background: #e7ebf0; }
+QStatusBar { background: #fafafa; border-top: 1px solid #e7e8eb; }
+QStatusBar::item { border: 0; }
+QToolBar#toolRail { padding-top: 6px; padding-bottom: 6px; }
+
 QToolTip { background: #30343a; color: #fafafa; border: 0; padding: 5px; }
 QLabel#dropZone { background: #f7f7f8; border: 1px dashed #c9cdd2; border-radius: 5px;
                  color: #666d76; padding: 10px; }
-"""
+""".replace("$ASSETS", Path(_STYLE_ASSETS.name).as_posix())
 
 
 class ThumbnailDelegate(QStyledItemDelegate):

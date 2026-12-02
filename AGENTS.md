@@ -15,4 +15,7 @@
 - Use vendored monochrome Lucide SVGs for UI icons and preserve their license.
 - Keep text/image/signature insertion immediate and centred; markup uses drag gestures. Scope Delete by focus.
 - Highlight and Free draw use PDF-coordinate gestures and native vector annotation export.
-- Keep Print and Save compressed disabled until implemented.
+- Printing and compression consume an exported document snapshot, including all edits.
+- Compression must preserve text/vector content and masks; never rasterize pages.
+- Guard every save against source/working paths and aliases; write atomically.
+- Keep continuous-page canvases bounded to the viewport and a small prefetch margin.
