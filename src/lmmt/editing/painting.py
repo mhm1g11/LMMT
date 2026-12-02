@@ -7,7 +7,10 @@ from PySide6.QtGui import QFont, QColor, QImage, QTextDocument, QTextOption
 def text_document(data):
     document = QTextDocument()
     document.setDocumentMargin(0)
-    font = QFont(data["font"])
+    font = QFont()
+    font.setFamilies([data["font"], "Arial"])
+    font.setBold(data.get("bold", False))
+    font.setItalic(data.get("italic", False))
     font.setPixelSize(round(data["size"] * 64))
     document.setDefaultFont(font)
     # Fixed sub-point pixel metrics avoid screen/printer DPI changing text layout.
@@ -29,6 +32,7 @@ def text_document(data):
 
 def paint_element(painter, kind, data, document=None, image=None):
     painter.save()
+    painter.setOpacity(painter.opacity() * data.get("opacity", 1))
     rect = QRectF(0, 0, data["width"], data["height"])
     painter.setClipRect(rect)
     if kind == "text":

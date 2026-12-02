@@ -17,11 +17,12 @@ On Windows, install optional Microsoft Office automation support with
 python -m pip install -e ".[office]". Office documents require Microsoft Office
 or LibreOffice installed. The original LMMT!.py application still launches as before.
 
-Drop files into the left pane or use Import (Ctrl+O). Select a page in the middle
+Click the Import icon to show or hide the source panel. Drop files onto its
+centred drop zone, click the zone to choose files, or use Ctrl+O. Select a page in the middle
 pane; use the preview dropdown for fit-to-page or zoom. Drag the pane dividers to resize.
 Failed files remain in the source list; hover over them for the individual error.
 Import progress reports completed files; an active conversion uses an indeterminate bar.
-The bottom-left area contains Save PDF and reserves space for future tools.
+The permanent left icon rail contains import, editing, history and save actions.
 Organisation and export controls are described below. See [editing tools](docs/editing.md) for text, images and signatures.
 
 All inputs, including PDFs, are copied/converted into a session temporary directory.
@@ -56,7 +57,7 @@ session source, shown as Blank pages in the source list.
 | Ctrl+Shift+Z or Ctrl+Y | Redo |
 | Ctrl+S | Save PDF |
 
-Save PDF is also available at the bottom left. Extraction uses current document
+Save PDF is also available on the left icon rail. Extraction uses current document
 order, regardless of selection click order. Save and extraction write new PDFs
 using original PDF page content and rotations, without rendering or recompressing
 page images. Output replaces an existing destination only after a successful write.
@@ -73,9 +74,12 @@ removed pages.
 
 ## Add text, images and signatures
 
-Use the editing tools below the source list, then click on the preview to place an
-element. Select and drag to reposition; use the lower-right handle to resize.
-Double-click text to edit its font, size, colour, alignment and content. Images and
-signatures resize proportionally and preserve transparency. Undo/redo includes edits.
+Use the left icon rail to add text, images or signatures. Confirmation immediately
+inserts and selects the element at the centre of the visible page area. Drag to
+reposition or use the lower-right handle to resize. The contextual bar above the
+preview edits text style or image opacity/rotation. Double-click text to edit its
+content. Images and signatures resize proportionally and preserve transparency.
+Undo/redo includes all edits. Print, compressed save, highlighting and free drawing
+remain disabled until implemented.
 
 See [editing tools and signature storage](docs/editing.md) for details.

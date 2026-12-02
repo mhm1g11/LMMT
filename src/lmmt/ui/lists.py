@@ -2,7 +2,7 @@
 import json
 from PySide6.QtCore import Qt, QMimeData
 from PySide6.QtGui import QDrag, QPainter, QPen, QColor
-from PySide6.QtWidgets import QListWidget, QAbstractItemView
+from PySide6.QtWidgets import QListWidget, QAbstractItemView, QLabel
 
 
 class OrganisationList(QListWidget):
@@ -104,3 +104,40 @@ class SourceList(OrganisationList):
             event.acceptProposedAction()
         else:
             super().dropEvent(event)
+
+
+class DropZone(QLabel):
+    def __init__(self, choose_files, import_files):
+        super().__init__("Drag & drop files or click here to import")
+        self.setObjectName("dropZone")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setWordWrap(True)
+        self.setAcceptDrops(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Import files")
+        self.choose_files, self.import_files = choose_files, import_files
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.choose_files()
+        else:
+            super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.choose_files()
+        else:
+            super().keyPressEvent(event)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        if event.mimeData().hasUrls():
+            self.import_files([u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()])
+            event.acceptProposedAction()

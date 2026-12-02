@@ -11,3 +11,7 @@
 - The v2 GUI supports organisation plus text/image/signature overlays. No highlighting, drawing or redaction.
 - Run: python -m unittest discover -s tests -v (with src on PYTHONPATH).
 - Use focused tests for state invariants. Never require Office or a GUI in model tests.
+
+- Use vendored monochrome Lucide SVGs for UI icons and preserve their license.
+- Keep insertion immediate and centred in the visible page; scope Delete by focus.
+- Keep Highlight, Free draw, Print and Save compressed disabled until implemented.

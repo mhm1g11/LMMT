@@ -2,19 +2,19 @@
 from collections import deque, OrderedDict
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize, QThreadPool, QTimer, Slot
+from PySide6.QtCore import Qt, QSize, QThreadPool, QTimer, Slot, QPoint, QRect
 from PySide6.QtGui import QIcon, QImage, QPixmap, QKeySequence, QAction
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QListWidgetItem, QPushButton, QSplitter, QLabel, QScrollArea,
-    QFileDialog, QProgressBar, QComboBox, QMenu, QMessageBox, QGridLayout,
+    QFileDialog, QProgressBar, QComboBox, QMenu, QMessageBox, QToolBar, QDialog, QAbstractItemView,
 )
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
 from lmmt.conversion.workspace import Workspace
 from lmmt.document import Document
 from lmmt.rendering.pdfium import render_page
 from lmmt.ui.workers import Task
-from lmmt.ui.lists import SourceList, OrganisationList
+from lmmt.ui.lists import SourceList, OrganisationList, DropZone
 from lmmt.document.organisation import (
     move_pages, move_sources, remove_sources, delete_pages, duplicate_pages,
     rotate_pages, insert_blank,
@@ -23,9 +23,12 @@ from lmmt.history import History
 from lmmt.export.pdf import export_pdf
 from lmmt.ui.canvas import PageCanvas, TextDialog
 from lmmt.ui.signatures import SignatureDialog
-from lmmt.editing.elements import make_element, update_element, delete_element
+from lmmt.editing.elements import make_element, element_data, update_element, delete_element
 from lmmt.editing import add_annotation
 from lmmt.editing.assets import image_snapshot, SignatureStore
+from lmmt.ui.chrome import icon, ui_font, STYLE, ThumbnailDelegate
+from lmmt.ui.context import ContextToolbar
+from lmmt.editing.geometry import centred_anchor, rotated_about_center
 
 
 class MainWindow(QMainWindow):
@@ -67,80 +70,161 @@ class MainWindow(QMainWindow):
         self.timer.start()
 
     def _build(self):
-        splitter = QSplitter()
-        self.setCentralWidget(splitter)
-        left = QWidget()
-        layout = QVBoxLayout(left)
-        layout.setContentsMargins(8, 8, 8, 8)
-        button = QPushButton("Import...")
-        button.clicked.connect(self.choose_files)
-        layout.addWidget(button)
+        self.setFont(ui_font())
+        self.setMinimumSize(780, 500)
+        self._context_state = None
+        self._last_dpr = self.devicePixelRatioF()
+        self.splitter = QSplitter()
+        self.setCentralWidget(self.splitter)
+        self.source_panel = QWidget()
+        self.source_panel.setMinimumWidth(180)
+        self.source_panel.resize(250, 600)
+        self.source_layout = QVBoxLayout(self.source_panel)
+        self.source_layout.setContentsMargins(6, 6, 6, 6)
+        self.source_layout.setSpacing(6)
+        self.drop_zone = DropZone(self.choose_files, self.import_files)
+        self.source_layout.addWidget(self.drop_zone)
         self.sources = SourceList(self.import_files, self.move_source_items)
-        self.sources.setToolTip("Drop PDF, Office or image files here")
-        layout.addWidget(self.sources, 4)
-        reserve = QWidget()
-        reserve.setMinimumHeight(70)
-        tools = QVBoxLayout(reserve)
-        tools.setContentsMargins(0, 0, 0, 0)
-        tools.addStretch()
-        self._build_editing_tools(tools)
-        self.save_button = QPushButton("Save PDF")
-        self.save_button.clicked.connect(lambda: self.save_pdf(False))
-        tools.addWidget(self.save_button)
-        layout.addWidget(reserve, 1)
-        splitter.addWidget(left)
+        self.sources.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.sources.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.source_layout.addWidget(self.sources, 1)
+        self.splitter.addWidget(self.source_panel)
 
         self.thumbnails = OrganisationList(self.move_page_items, "application/x-lmmt-pages")
-        self.thumbnails.setIconSize(QSize(120, 156))
-        self.thumbnails.setSpacing(4)
+        self.thumbnails.setMinimumWidth(130)
+        self.thumbnails.setMaximumWidth(150)
+        self.thumbnails.setIconSize(QSize(104, 132))
+        self.thumbnails.setSpacing(2)
+        self.thumbnails.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.thumbnails.setUniformItemSizes(True)
-
+        self.thumbnails.setItemDelegate(ThumbnailDelegate(self.thumbnails))
+        self.thumbnails.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.thumbnails.currentRowChanged.connect(self._selection_changed)
         self.thumbnails.itemSelectionChanged.connect(self._highlight_sources)
         self.sources.itemSelectionChanged.connect(lambda: self._source_clicked(None))
         self._organisation_actions()
-        splitter.addWidget(self.thumbnails)
+        self.splitter.addWidget(self.thumbnails)
 
         right = QWidget()
+        right.setMinimumWidth(400)
         layout = QVBoxLayout(right)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(6, 5, 6, 6)
+        layout.setSpacing(5)
         controls = QHBoxLayout()
-        controls.addStretch()
+        controls.setSpacing(5)
+        self.context = ContextToolbar()
+        self.context.changed.connect(self.change_selected_properties)
+        self.context.delete_requested.connect(lambda: self.preview.delete_selected())
+        controls.addWidget(self.context, 1)
         self.zoom = QComboBox()
         self.zoom.addItems(["Fit page", "50%", "75%", "100%", "125%", "150%", "200%"])
+        self.zoom.setToolTip("Zoom / fit to page")
+        self.zoom.setFixedWidth(88)
         self.zoom.currentIndexChanged.connect(self._request_preview)
         controls.addWidget(self.zoom)
         layout.addLayout(controls)
         self.preview = PageCanvas()
         self.preview.changed.connect(self.change_element)
-        self.preview.insert_requested.connect(self.insert_element)
         self.preview.delete_requested.connect(self.remove_element)
+        self.preview.selection_changed.connect(self._update_context)
         self.scroll = QScrollArea()
         self.scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.scroll.setWidget(self.preview)
         layout.addWidget(self.scroll)
-        splitter.addWidget(right)
-        splitter.setSizes([256, 192, 832])
+        self.splitter.addWidget(right)
+        self.splitter.setSizes([250, 140, 840])
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setStretchFactor(2, 1)
         for i in range(3):
-            splitter.setCollapsible(i, False)
+            self.splitter.setCollapsible(i, False)
+        self._source_width = 250
+        self._build_icon_rail()
         self.progress = QProgressBar()
-        self.progress.setMaximumWidth(180)
+        self.progress.setMaximumWidth(160)
         self.progress.hide()
         self.statusBar().addPermanentWidget(self.progress)
-        self.statusBar().showMessage("Drop files into the left pane or choose Import")
-        action = QAction("Import", self)
+        self.statusBar().showMessage("Import files to begin")
+        action = QAction("Import files", self)
         action.setShortcut(QKeySequence.StandardKey.Open)
         action.triggered.connect(self.choose_files)
         self.addAction(action)
-        self.setStyleSheet("""
-            QMainWindow, QWidget { background: #f3f4f5; color: #24272b; }
-            QListWidget, QScrollArea { background: #e8eaed; border: 0; }
-            QListWidget::item { padding: 6px; border-radius: 4px; }
-            QListWidget::item:selected { background: #cdd9e7; color: #162536; }
-            QPushButton, QComboBox { padding: 5px 9px; border: 1px solid #c5c9ce;
-                border-radius: 4px; background: #fafafa; }
-            QSplitter::handle { background: #d3d6da; width: 3px; }
-        """)
+        self.setStyleSheet(STYLE)
+        self._update_controls()
+
+    def _build_icon_rail(self):
+        self.rail = QToolBar("Tools", self)
+        self.rail.setObjectName("toolRail")
+        self.rail.setMovable(False)
+        self.rail.setFloatable(False)
+        self.rail.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
+        self.rail.setIconSize(QSize(20, 20))
+        self.rail.setFixedWidth(44)
+        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.rail)
+        self.rail_actions = {}
+        definitions = [
+            ("import", "folder-input", "Import - show / hide source files", self.toggle_sources),
+            None,
+            ("text", "type", "Add text", lambda: self.set_edit_mode("text")),
+            ("image", "image-plus", "Add image", lambda: self.set_edit_mode("image")),
+            ("signature", "signature", "Add signature", lambda: self.set_edit_mode("signature")),
+            ("highlight", "highlighter", "Highlight - not available yet", None),
+            ("draw", "pencil", "Free draw - not available yet", None),
+            None,
+            ("undo", "undo-2", "Undo (Ctrl+Z)", self.undo),
+            ("redo", "redo-2", "Redo (Ctrl+Shift+Z)", self.redo),
+            None,
+            ("print", "printer", "Print - not available yet", None),
+            ("save", "save", "Save PDF (Ctrl+S)", lambda: self.save_pdf(False)),
+            ("compress", "file-archive", "Save compressed - not available yet", None),
+        ]
+        for definition in definitions:
+            if definition is None:
+                self.rail.addSeparator()
+                continue
+            key, name, tooltip, callback = definition
+            action = QAction(icon(name), tooltip, self)
+            action.setToolTip(tooltip)
+            action.setObjectName("tool_"+key)
+            action.setEnabled(callback is not None)
+            if key in ("import", "text", "image", "signature"):
+                action.setCheckable(True)
+                action.setChecked(key == "import")
+            if callback:
+                action.triggered.connect(lambda checked=False, cb=callback: cb())
+            self.rail.addAction(action)
+            self.rail_actions[key] = action
+            self.rail.widgetForAction(action).setFixedSize(34, 34)
+        self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "image", "signature")}
+        self.save_button = self.rail.widgetForAction(self.rail_actions["save"])
+
+    def toggle_sources(self):
+        visible = self.source_panel.isHidden()
+        if visible:
+            self.source_panel.show()
+            sizes = self.splitter.sizes()
+            sizes[0] = self._source_width
+            self.splitter.setSizes(sizes)
+        else:
+            self._source_width = max(180, self.splitter.sizes()[0])
+            self.source_panel.hide()
+        self.rail_actions["import"].setChecked(visible)
+        self._request_preview()
+
+    def _update_controls(self):
+        empty = self.sources.count() == 0
+        self.sources.setVisible(not empty)
+        self.source_layout.setStretch(0, 1 if empty else 0)
+        self.drop_zone.setMinimumHeight(100)
+        self.drop_zone.setMaximumHeight(16777215 if empty else 110)
+        self.rail_actions["undo"].setEnabled(self.history.can_undo)
+        self.rail_actions["redo"].setEnabled(self.history.can_redo)
+        self.rail_actions["save"].setEnabled(bool(self.document.pages) and self.export_task is None)
+        ready = bool(self.preview.geometry and self.preview.page_id
+                     and self.preview_key == self.wanted_preview)
+        for action in self.mode_buttons.values():
+            action.setEnabled(ready)
+        self._update_context()
 
     def choose_files(self):
         patterns = " ".join("*" + ext for ext in sorted(SUPPORTED_EXTENSIONS))
@@ -162,7 +246,7 @@ class MainWindow(QMainWindow):
         if self.import_task or not self.pending or self.closing:
             return
         path, item = self.pending.popleft()
-        item.setText(f"{Path(path).name}  -  Converting - ")
+        item.setText(f"{Path(path).name}  -  Converting...")
         self.progress.show()
         self.progress.setRange(0, 0)
         self.statusBar().showMessage(
@@ -197,7 +281,7 @@ class MainWindow(QMainWindow):
     def _selection_changed(self, row):
         self.preview_key = None
         self.preview.clear()
-        self.preview.setText("Loading - ")
+        self.preview.setText("Loading...")
         self._request_preview()
 
     def _request_preview(self, *args):
@@ -210,13 +294,19 @@ class MainWindow(QMainWindow):
             self.preview.adjustSize()
             return
         page = self.document.pages[row]
+        dpr = self.devicePixelRatioF()
+        if dpr != self._last_dpr:
+            self._last_dpr = dpr
+            self.thumbnail_ids.clear()
+            for index in range(self.thumbnails.count()):
+                self.thumbnails.item(index).setIcon(QIcon())
         if self.zoom.currentIndex() == 0:
             size = self.scroll.viewport().size()
             box = (max(32, size.width() - 24), max(32, size.height() - 24))
         else:
             # PDFium resolves the exact aspect ratio; zoom uses a 72-DPI page box.
             box = None
-        self.wanted_preview = (page.id, self.zoom.currentText(), box, page.rotation)
+        self.wanted_preview = (page.id, self.zoom.currentText(), box, page.rotation, dpr)
         self.preview.setEnabled(self.preview_key == self.wanted_preview)
         if self.preview_key == self.wanted_preview:
             self.preview.refresh_elements(page)
@@ -229,11 +319,11 @@ class MainWindow(QMainWindow):
     def _visible_rows(self):
         viewport = self.thumbnails.viewport().rect()
         # Derive visible rows without scanning every page.
-        top = self.thumbnails.indexAt(viewport.topLeft()).row()
+        top = self.thumbnails.indexAt(QPoint(viewport.center().x(), viewport.top()+4)).row()
         if top < 0:
-            top = max(0, self.thumbnails.verticalScrollBar().value() // 190)
+            top = max(0, self.thumbnails.verticalScrollBar().value() // 170)
         return range(max(0, top - 1),
-                     min(self.thumbnails.count(), top + viewport.height() // 186 + 3))
+                     min(self.thumbnails.count(), top + viewport.height() // 170 + 3))
 
     def _tick(self):
         if self.closing:
@@ -245,6 +335,7 @@ class MainWindow(QMainWindow):
                 self.close()
             return
         self._request_preview()
+        self._update_controls()
         if self.render_task:
             return
         if self.wanted_preview and self.wanted_preview != self.preview_key:
@@ -267,7 +358,7 @@ class MainWindow(QMainWindow):
                     self.thumbnail_ids.add(page_id)
                     continue
                 self._start_render("thumbnail", (page_id, "", (120, 156), self.document.pages[row].rotation,
-                                                  self.document.pages[row].annotations))
+                                                  self.document.pages[row].annotations, self.devicePixelRatioF()))
                 break
 
     def _row_for_id(self, page_id):
@@ -280,14 +371,16 @@ class MainWindow(QMainWindow):
             return
         page = self.document.pages[row]
         source = next(s for s in self.document.sources if s.id == page.source_id)
+        dpr = key[4] if kind == "preview" else (key[5] if len(key) > 5 else self.devicePixelRatioF())
         def render():
             if key[2] is None:
                 # Read PDF dimensions in the same serialized rendering worker.
                 from lmmt.rendering.pdfium import render_zoom
                 image = render_zoom(source.pdf_path, page.source_page_index,
-                                    int(key[1][:-1]) / 100, page.rotation)
+                                    int(key[1][:-1]) / 100 * dpr, page.rotation)
             else:
-                image = render_page(source.pdf_path, page.source_page_index, *key[2], page.rotation)
+                image = render_page(source.pdf_path, page.source_page_index,
+                                    round(key[2][0]*dpr), round(key[2][1]*dpr), page.rotation)
             try:
                 from lmmt.rendering.pdfium import page_geometry
                 geometry = page_geometry(source.pdf_path, page.source_page_index, page.rotation)
@@ -296,6 +389,7 @@ class MainWindow(QMainWindow):
                 if kind == "thumbnail" and page.annotations:
                     from lmmt.editing.composite import composite_image
                     result = composite_image(result, geometry, page.annotations)
+                result.setDevicePixelRatio(dpr)
                 return (result, geometry) if kind == "preview" else result
             finally:
                 image.close()
@@ -314,6 +408,8 @@ class MainWindow(QMainWindow):
         if row is None or self.document.pages[row].rotation != key[3]:
             return
         if kind == "thumbnail" and len(key) > 4 and self.document.pages[row].annotations != key[4]:
+            return
+        if kind == "thumbnail" and len(key) > 5 and key[5] != self.devicePixelRatioF():
             return
         if kind == "preview":
             if key != self.wanted_preview:
@@ -347,6 +443,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self.cleaned:
             self.timer.stop()
+            self.preview.scene().blockSignals(True)
             event.accept()
         else:
             self.closing = True
@@ -360,7 +457,8 @@ class MainWindow(QMainWindow):
                 for i in range(self.thumbnails.count()) if self.thumbnails.item(i).isSelected()]
 
     def _content_key(self, page):
-        return (page.source_id, page.source_page_index, page.rotation, page.annotations)
+        return (page.source_id, page.source_page_index, page.rotation, page.annotations,
+                self.devicePixelRatioF())
 
     def _remember_view(self):
         item = self.thumbnails.currentItem()
@@ -402,7 +500,7 @@ class MainWindow(QMainWindow):
             if not item.icon().isNull():
                 self.thumbnail_ids.add(page.id)
             item.setText(str(index + 1))
-            item.setSizeHint(QSize(132, 186))
+            item.setSizeHint(QSize(120, 166))
             item.setData(Qt.ItemDataRole.UserRole, page.id)
             item.setToolTip(f"{sources[page.source_id].original_path.name} | Page {page.source_page_index + 1}")
             self.thumbnails.addItem(item)
@@ -439,6 +537,7 @@ class MainWindow(QMainWindow):
         self.thumbnails.blockSignals(False)
         self._highlight_sources()
         self._request_preview()
+        self._update_controls()
 
     def undo(self):
         self._restore_history(False)
@@ -591,86 +690,120 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Saved {path}")
 
 
-    def _build_editing_tools(self, tools):
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(3)
-        labels = [("Select", "select"), ("Add text", "text"),
-                  ("Add signature", "signature"), ("Insert image", "image")]
-        self.mode_buttons = {}
-        for index, (label, mode) in enumerate(labels):
-            button = QPushButton(label)
-            button.setCheckable(True)
-            button.setChecked(mode == "select")
-            button.clicked.connect(lambda checked=False, m=mode: self.set_edit_mode(m))
-            self.mode_buttons[mode] = button
-            grid.addWidget(button, index // 2, index % 2)
-        delete = QPushButton("Delete element")
-        delete.clicked.connect(lambda: self.preview.delete_selected())
-        grid.addWidget(delete, 2, 0, 1, 2)
-        undo, redo = QPushButton("Undo"), QPushButton("Redo")
-        undo.clicked.connect(self.undo)
-        redo.clicked.connect(self.redo)
-        grid.addWidget(undo, 3, 0)
-        grid.addWidget(redo, 3, 1)
-        tools.addLayout(grid)
-
     def set_edit_mode(self, mode):
-        # A cancelled picker keeps the previous tool selected.
+        if mode not in ("select", "text", "image", "signature"):
+            return
+        if mode == "select":
+            self.edit_mode = "select"
+            self.preview.mode = "select"
+            for button in self.mode_buttons.values():
+                button.setChecked(False)
+            self.statusBar().showMessage("Drag selected elements to move; use the corner handle to resize")
+            self._update_context()
+            return
+        if self.preview.geometry is None or not self.preview.isEnabled():
+            return
+        self.edit_mode = mode
         for key, button in self.mode_buttons.items():
-            button.setChecked(key == self.edit_mode)
-        if mode in ("image", "signature"):
-            try:
+            button.setChecked(key == mode)
+        try:
+            if mode in ("image", "signature"):
                 path = None
                 if mode == "signature":
                     dialog = SignatureDialog(self.signature_store, self)
-                    if dialog.exec() != dialog.DialogCode.Accepted:
+                    if dialog.exec() != QDialog.DialogCode.Accepted:
                         return
                     path = dialog.path
                     if dialog.original_path:
                         self.workspace.protected_paths.add(Path(dialog.original_path).resolve())
                 if path is None:
                     path, _ = QFileDialog.getOpenFileName(
-                        self, "Choose signature" if mode == "signature" else "Choose image",
-                        "", "Images (*.png *.jpg *.jpeg)")
+                        self, "Choose image", "", "Images (*.png *.jpg *.jpeg)")
                     if not path:
                         return
                 self.pending_asset = image_snapshot(path)
                 self.workspace.protected_paths.add(Path(path).resolve())
-            except (OSError, ValueError) as error:
-                QMessageBox.warning(self, "Could not import image", str(error))
-                return
-        self.edit_mode = mode
-        for key, button in self.mode_buttons.items():
-            button.setChecked(key == mode)
-        self.preview.mode = mode
-        self.statusBar().showMessage(
-            "Select an element; drag to move, use the lower-right handle to resize, double-click text to edit"
-            if mode == "select" else "Click on the page to place the element")
+            self._insert_at_visible_center()
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Could not insert element", str(error))
+        finally:
+            self.set_edit_mode("select")
 
-    def insert_element(self, page_id, x, y):
+    def _visible_page_rect(self):
+        viewport = self.scroll.viewport()
+        origin = self.preview.viewport().mapFromGlobal(viewport.mapToGlobal(QPoint(0, 0)))
+        visible = QRect(origin, viewport.size()).intersected(self.preview.viewport().rect())
+        return self.preview.mapToScene(visible).boundingRect().intersected(self.preview.sceneRect())
+
+    def _insert_at_visible_center(self):
+        if self.preview.geometry is None or not self.preview.page_id:
+            self.set_edit_mode("select")
+            return
+        visible = self._visible_page_rect()
+        center = visible.center()
+        x, y = self.preview.geometry.to_pdf(center.x(), center.y())
+        self.insert_element(self.preview.page_id, x, y, centered=True)
+
+    def insert_element(self, page_id, x, y, centered=False):
         if self.preview.page_id != page_id or self.preview.geometry is None:
             return
         angle = self.preview.geometry.rotation
         if self.edit_mode == "text":
-            properties = dict(text="Text", font="Arial", size=12, color="#000000", align="left")
+            properties = dict(text="Text", font="Helvetica", size=12, color="#000000",
+                              align="left", bold=False, italic=False)
             dialog = TextDialog(properties, self)
-            if dialog.exec() != dialog.DialogCode.Accepted:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                self.set_edit_mode("select")
                 return
-            element = make_element("text", x, y, 180, 60, angle, **dialog.properties())
+            properties = dialog.properties()
+            kind, width, height = "text", 180, 60
         elif self.edit_mode in ("image", "signature") and self.pending_asset:
-            encoded, (width, height) = self.pending_asset
-            display_width = min(180, self.preview.geometry.size[0] / 2)
-            element = make_element(self.edit_mode, x, y, display_width, display_width*height/width,
-                                   angle, image_base64=encoded)
+            encoded, (w, h) = self.pending_asset
+            width, height = 180, 180*h/w
+            kind, properties = self.edit_mode, dict(image_base64=encoded, opacity=1)
         else:
             return
+        if centered:
+            visible = self._visible_page_rect()
+            factor = min(1, visible.width()*.8/width, visible.height()*.8/height)
+            width, height = width*factor, height*factor
+            x, y = centred_anchor(x, y, width, height, angle)
+        element = make_element(kind, x, y, width, height, angle, **properties)
         self.apply_document(add_annotation(self.document, page_id, element))
         self.set_edit_mode("select")
         self.preview.refresh_elements(self.document.pages[self._row_for_id(page_id)])
         item = self.preview.elements.get(element.id)
         if item:
+            self.preview.scene().clearSelection()
             item.setSelected(True)
+            self.preview.setFocus()
+        self._update_context()
+
+    @Slot()
+    def _update_context(self):
+        if not hasattr(self, "context") or not hasattr(self, "preview"):
+            return
+        element_id = self.preview.selected_element_id()
+        row = self._row_for_id(self.preview.page_id)
+        annotation = next((a for a in self.document.pages[row].annotations if a.id == element_id),
+                          None) if row is not None else None
+        state = (self.preview.page_id, annotation, self.preview.geometry, self.edit_mode)
+        if state != self._context_state:
+            self._context_state = state
+            self.context.refresh(annotation, element_data(annotation) if annotation else None,
+                                 self.preview.geometry, self.edit_mode)
+
+    def change_selected_properties(self, changes):
+        row = self._row_for_id(self.preview.page_id)
+        element_id = self.preview.selected_element_id()
+        if row is None or element_id is None:
+            return
+        annotation = next(a for a in self.document.pages[row].annotations if a.id == element_id)
+        data = element_data(annotation)
+        if "view_rotation" in changes:
+            changes = rotated_about_center(
+                data, self.preview.geometry.rotation-changes["view_rotation"])
+        self.change_element(self.preview.page_id, element_id, changes)
 
     def change_element(self, page_id, element_id, changes):
         row = self._row_for_id(page_id)

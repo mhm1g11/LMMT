@@ -1,6 +1,6 @@
 """Interactive PDF-coordinate overlay; the base page remains a cached raster preview."""
 import base64
-from PySide6.QtCore import Qt, QRectF, Signal
+from PySide6.QtCore import Qt, QRectF, Signal, Slot
 from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QImage, QFont
 from PySide6.QtWidgets import (
     QGraphicsView, QGraphicsScene, QGraphicsObject, QGraphicsItem, QDialog,
@@ -17,6 +17,8 @@ class TextDialog(QDialog):
         self.setWindowTitle("Text")
         self.resize(420, 270)
         self.color = data["color"]
+        self.bold_value = data.get("bold", False)
+        self.italic_value = data.get("italic", False)
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
         self.family = QFontComboBox()
@@ -49,7 +51,8 @@ class TextDialog(QDialog):
 
     def properties(self):
         return dict(text=self.text.toPlainText(), font=self.family.currentFont().family(),
-                    size=self.size_box.value(), color=self.color, align=self.alignment.currentText())
+                    size=self.size_box.value(), color=self.color, align=self.alignment.currentText(),
+                    bold=self.bold_value, italic=self.italic_value)
 
 
 class ElementItem(QGraphicsObject):
@@ -139,6 +142,7 @@ class ElementItem(QGraphicsObject):
 
 
 class PageCanvas(QGraphicsView):
+    selection_changed = Signal()
     changed = Signal(str, str, object)
     insert_requested = Signal(str, float, float)
     delete_requested = Signal(str, str)
@@ -146,6 +150,7 @@ class PageCanvas(QGraphicsView):
     def __init__(self):
         super().__init__()
         self.setScene(QGraphicsScene(self))
+        self.scene().selectionChanged.connect(self._selection_changed)
         self.setFrameShape(self.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -159,6 +164,18 @@ class PageCanvas(QGraphicsView):
         self.mode = "select"
         self.annotation_state = None
         self.setText("Import files to begin")
+
+    @Slot()
+    def _selection_changed(self):
+        self.selection_changed.emit()
+
+    def closeEvent(self, event):
+        self.scene().blockSignals(True)
+        super().closeEvent(event)
+
+    def showEvent(self, event):
+        self.scene().blockSignals(False)
+        super().showEvent(event)
 
     def clear(self):
         self.scene().clear()
@@ -190,11 +207,13 @@ class PageCanvas(QGraphicsView):
         self.base_pixmap = QPixmap.fromImage(image)
         w, h = geometry.size
         background = self.scene().addPixmap(self.base_pixmap)
-        background.setTransform(QTransform.fromScale(w/image.width(), h/image.height()))
+        dpr = image.devicePixelRatio()
+        logical_width, logical_height = image.width()/dpr, image.height()/dpr
+        background.setTransform(QTransform.fromScale(w/logical_width, h/logical_height))
         background.setZValue(-1)
         self.setSceneRect(0, 0, w, h)
-        self.setTransform(QTransform.fromScale(image.width()/w, image.height()/h))
-        self.resize(image.size())
+        self.setTransform(QTransform.fromScale(logical_width/w, logical_height/h))
+        self.resize(round(logical_width), round(logical_height))
         self.refresh_elements(page)
         if selected in self.elements:
             self.elements[selected].setSelected(True)

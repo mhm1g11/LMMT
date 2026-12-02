@@ -20,6 +20,12 @@ def element_data(annotation):
             raise ValueError(f"Invalid {key}")
     if data["width"] <= 0 or data["height"] <= 0:
         raise ValueError("Element dimensions must be positive")
+    opacity = data.get("opacity", 1)
+    if type(opacity) not in (int, float) or not math.isfinite(opacity) or not 0 <= opacity <= 1:
+        raise ValueError("Opacity must be between zero and one")
+    for key in ("bold", "italic"):
+        if key in data and type(data[key]) is not bool:
+            raise ValueError(f"{key} must be a boolean")
     if annotation.kind == "text":
         if not isinstance(data.get("text"), str) or not isinstance(data.get("font"), str):
             raise ValueError("Text and font must be strings")

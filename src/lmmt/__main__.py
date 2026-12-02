@@ -2,11 +2,13 @@
 import sys
 from PySide6.QtWidgets import QApplication
 from lmmt.ui.window import MainWindow
+from lmmt.ui.chrome import ui_font
 
 
 def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    app.setFont(ui_font())
     window = MainWindow()
     window.show()
     return app.exec()

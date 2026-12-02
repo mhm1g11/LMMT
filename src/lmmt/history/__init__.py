@@ -27,3 +27,12 @@ class History:
             self._undo.append(self.current)
             self.current = self._redo.pop()
         return self.current
+
+
+    @property
+    def can_undo(self):
+        return bool(self._undo)
+
+    @property
+    def can_redo(self):
+        return bool(self._redo)

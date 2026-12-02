@@ -39,3 +39,19 @@ class PageGeometry:
         x = self.to_view(1, 0)
         y = self.to_view(0, -1)
         return x[0]-o[0], x[1]-o[1], y[0]-o[0], y[1]-o[1], o[0], o[1]
+
+
+def centred_anchor(x, y, width, height, angle):
+    from math import radians, cos, sin
+    a = radians(angle)
+    return (x-cos(a)*width/2-sin(a)*height/2,
+            y-sin(a)*width/2+cos(a)*height/2)
+
+
+def rotated_about_center(data, angle):
+    from math import radians, cos, sin
+    a = radians(data["angle"])
+    cx = data["x"]+cos(a)*data["width"]/2+sin(a)*data["height"]/2
+    cy = data["y"]+sin(a)*data["width"]/2-cos(a)*data["height"]/2
+    x, y = centred_anchor(cx, cy, data["width"], data["height"], angle)
+    return dict(x=x, y=y, angle=angle)

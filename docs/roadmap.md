@@ -33,3 +33,10 @@ library and vector overlay export. Coordinate and rendered-export tests cover cr
 offsets and combined rotations. Highlighting, freehand drawing and redaction remain
 unimplemented. Future editing work includes project save/open, richer typography,
 library management and broader document compatibility fixtures.
+
+
+The first usability redesign replaces the button grid with a permanent Lucide icon
+rail, collapsible imports, compact centred thumbnails, immediate centred insertion
+and selection-specific styling controls. High-DPI rendering and focus-sensitive
+Delete have regression coverage. Highlight, drawing, printing and compressed save
+are visible disabled placeholders rather than partially implemented actions.

@@ -169,3 +169,38 @@ SignatureStore persists normalized PNG snapshots separately from session workspa
 files; see docs/editing.md for the platform location. Imported image/signature paths
 are also registered for export overwrite protection. No highlighting, drawing,
 redaction or editing of original PDF text/content is included.
+
+
+## Usability redesign
+
+The main splitter retains its document/controller wiring. A fixed 44-logical-pixel
+QToolBar outside the splitter stays visible when the source panel is hidden.
+Its Import action toggles that panel; DropZone handles file selection and URL drops.
+Source rows use middle elision and full-path tooltips. ThumbnailDelegate centres an
+aspect-preserving preview above its page number in compact rows; the pane has
+130/150 minimum/maximum logical widths and no horizontal scrollbar. Delete shortcuts
+remain scoped to the source/thumbnail widgets; the preview handles element deletion.
+
+Insertion tools run their picker/dialog, calculate the centre of the intersection
+between the visible scroll viewport and rendered page, transform it to PDF space,
+and create an upright element using centred_anchor. They fit the initial element
+within that visible rectangle, select it, focus the preview and return to selection.
+No placement-click mode is used by the interface. ContextToolbar listens to scene
+selection and commits properties via the existing immutable editing commands.
+Image rotation uses rotated_about_center to keep the visual centre fixed.
+
+Optional version-1 payload fields bold/italic (default false) and opacity (default 1)
+are backwards compatible with existing elements. Their types/ranges are validated.
+The shared painter applies them in interactive rendering, thumbnails and export.
+Context controls refresh only when selection/payload changes and use a fixed-height
+row, avoiding fit-to-page jumps when selection changes. Highlight/drawing settings
+have reserved disabled contextual groups; their rail actions, Print and Save
+compressed remain disabled.
+
+ui.chrome provides Helvetica/Arial font fallback and a neutral shared stylesheet.
+Lucide 0.468.0 SVGs and the full upstream license ship as package data. A QIconEngine
+renders SVG bytes directly, avoiding platform plugin/path issues on UNC workspaces,
+and renders at requested display scale. Preview raster jobs use physical pixel
+dimensions; QImages carry their device-pixel ratio while canvas geometry remains in
+logical units. DPR participates in preview/thumbnail cache keys and stale-result
+validation, supporting moves between displays without changing model coordinates.
