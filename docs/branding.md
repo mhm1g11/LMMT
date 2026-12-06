@@ -45,11 +45,15 @@ exact legacy filenames without implying that the v2 product is still called LMMT
 
 ## Signature compatibility
 
-New signatures use `%LOCALAPPDATA%/LMPT/signatures` on Windows, or
-`~/LMPT/signatures` when LOCALAPPDATA is absent. The default library also reads the
-former `LMMT/signatures` location, without moving, modifying or deleting existing
-files. New-location entries take precedence over identical filenames. An explicit
-SignatureStore root stays isolated and does not consult the user's old library.
+New signatures are saved in `LMPT/signatures` under Qt's per-user
+GenericDataLocation: `%LOCALAPPDATA%` on Windows (unchanged) and
+`~/Library/Application Support` on macOS. The default library also reads earlier
+locations (`LMMT/signatures` there and under `%LOCALAPPDATA%`, and `~/LMPT` or
+`~/LMMT/signatures` used when LOCALAPPDATA was absent) without moving, modifying or
+deleting their files. Renaming an earlier entry copies it into the current library;
+deleting one only hides it in the current library's `index.json`. New-location
+entries take precedence over identical filenames. An explicit SignatureStore root
+stays isolated and does not consult the user's old library.
 
 
 The petrol accent is sampled from the logo; see [refinements](usability.md).

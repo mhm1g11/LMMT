@@ -164,8 +164,11 @@ can fall back. Overlay generation requires a live QGuiApplication and uses isola
 Qt painting/layout objects in the export worker. Pages without edits retain the
 existing pypdf-only export path.
 
-SignatureStore persists normalized PNG snapshots separately from session workspace
-files; see docs/editing.md for the platform location. Imported image/signature paths
+SignatureStore persists normalized, named PNG snapshots separately from session
+workspace files (content-hash file names, names in an atomically written index.json);
+see docs/editing.md for the platform location and docs/branding.md for earlier
+libraries. Placed signatures embed their own PNG, so library changes never alter
+documents. Imported image/signature paths
 are also registered for export overwrite protection. Highlight and ink support is described below. Redaction and editing of original
 PDF text/content remain unimplemented.
 

@@ -13,9 +13,19 @@ part of the source page.
   Double-click an existing text box to edit its content. Its contextual toolbar
   provides font, point size, colour, bold, italic and alignment. Text wraps inside
   the box and clips if its box is too short; enlarge the box to reveal more lines.
-- **Add signature**: import a PNG/JPG or choose a saved signature preview, then
-  confirm. It is inserted and selected immediately. Imported signatures are saved
-  locally for future sessions.
+- **Add signature**: pick a saved signature by name and choose Use (or
+  double-click it), or create a new one: **Draw...** opens a signing pad (mouse,
+  trackpad or pen; Clear starts over) and **Import PNG / JPG...** takes an image.
+  New signatures are given a name, saved in your signature library and inserted
+  and selected immediately. **Rename...** and **Delete** manage saved signatures;
+  deleting one never changes signatures already placed in documents. Names must be
+  unique (ignoring case) and at most 80 characters. Drawn signatures are saved as
+  transparent PNGs cropped to the strokes at three times the drawn resolution.
+
+  The library is a per-user folder from Qt's standard data location:
+  `%LOCALAPPDATA%\LMPT\signatures` on Windows and
+  `~/Library/Application Support/LMPT/signatures` on macOS (the XDG data folder on
+  Linux). Images are stored as `<hash>.png`; names live in `index.json`.
 - **Add image**: choose PNG/JPG and confirm to insert immediately. PNG transparency
   is retained, and image orientation metadata is applied on import. The contextual
   toolbar provides opacity, clockwise rotation about the element centre and deletion.

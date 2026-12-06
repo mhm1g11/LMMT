@@ -25,7 +25,7 @@ Version 2.0 expands that idea into a visual PDF workspace. The new name, **Let M
 | View | Browse page thumbnails and scroll through the document with adjustable zoom. |
 | Add text | Insert editable text boxes with formatting and colour controls. |
 | Insert images | Place and resize PNG or JPEG images on any page. |
-| Sign | Insert signature images and reuse them from a local library. |
+| Sign | Draw or import signatures, save them by name and reuse, rename or delete them. |
 | Highlight | Highlight selectable PDF text, or mark rectangular areas on scanned pages. |
 | Draw | Add freehand strokes with adjustable colour, opacity and width. |
 | Undo and redo | Reverse or restore changes. |

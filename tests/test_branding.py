@@ -1,6 +1,7 @@
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import tempfile
+from contextlib import ExitStack
 import unittest
 from importlib.resources import files
 from pathlib import Path
@@ -64,15 +65,20 @@ class BrandingTests(unittest.TestCase):
                     frame.close()
 
     def test_signature_rename_keeps_existing_library_and_deduplicates(self):
-        with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,{"LOCALAPPDATA":directory}):
+        with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            environment = {"LOCALAPPDATA":directory,"HOME":str(root/"home"),"USERPROFILE":str(root/"home")}
+            stack = ExitStack()
+            self.addCleanup(stack.close)
+            stack.enter_context(patch.dict(os.environ,environment))
+            stack.enter_context(patch("lmmt.editing.assets.data_location",return_value=root/"data"))
             image = root/"signature.png"
             Image.new("RGBA",(40,20),(10,20,30,180)).save(image)
             legacy = SignatureStore(root/"LMMT"/"signatures")
             old = legacy.add(image)
             before = old.read_bytes()
             store = SignatureStore()
-            self.assertEqual(store.root,root/"LMPT"/"signatures")
+            self.assertEqual(store.root,root/"data"/"LMPT"/"signatures")
             self.assertEqual(store.list(),[old])
             new = store.add(image)
             self.assertEqual(store.list(),[new])
