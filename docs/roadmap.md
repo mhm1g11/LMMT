@@ -23,6 +23,9 @@ Implemented on v2-development:
 9. Manual-test refinements: accent colour, compact toolbar, text-insertion fix,
    Word/Excel import in the packaged app, detailed import errors and deferred
    engine loading.
+10. Saved signatures: draw or import a signature once, then pick, rename or delete
+    it later. Stored per user (Windows %LOCALAPPDATA%, macOS Application Support,
+    Linux XDG data); older LMMT libraries are still read and never changed.
 
 Outstanding (not implemented):
 
@@ -34,8 +37,7 @@ Outstanding (not implemented):
   image encodings for compression; placement-aware image DPI optimisation.
 - Bounded history, performance profiling for very large documents, accessibility
   and keyboard navigation review.
-- Portable project save/open, richer typography, signature library management and
-  packaging/migration.
+- Portable project save/open (deferred), richer typography and packaging/migration.
 - OCR and advanced text-layout selection, editing imported native annotations.
 - Page cropping, password protection, a published 2.0 release and a macOS build.
 
