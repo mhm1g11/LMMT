@@ -31,5 +31,8 @@
 - Capture insertion geometry before modal dialogs; require finite positive boxes.
 - Keep the empty workspace font-free and defer PDF/image/COM engines until needed.
 - Windows releases must bundle pywin32; retain per-engine import error details.
-- One-file is the release default. Folder mode and opt-in JSON probes are for
-  startup benchmarks and packaged import checks; close/clean after each probe.
+- The folder build wrapped by the Inno Setup installer (packaging/windows/LMPT.iss,
+  tools/build_windows_installer.py) is the Windows release default; one-file
+  (LMPT_BUILD_MODE=onefile) stays a portable option. Never change the installer
+  AppId. Opt-in JSON probes are for startup benchmarks and packaged import checks;
+  close/clean after each probe.

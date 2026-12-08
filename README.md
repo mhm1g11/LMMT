@@ -66,9 +66,10 @@ Converting Office documents requires Microsoft Office (Windows) or LibreOffice. 
 python -m pip install -e ".[build,office]"
 python -m unittest discover -s tests -v
 python -m PyInstaller --clean --noconfirm "LMPT!.spec"
+python tools/build_windows_installer.py
 ```
 
-Build from PowerShell or Command Prompt: from Git Bash, PyInstaller can bundle unrelated DLLs from Git's folder. The build produces a portable single-file Windows executable, `dist/LMPT!.exe`. It starts more slowly than a folder build, particularly from a network drive; see the [startup benchmarks](docs/startup-benchmarks.md). `LMMT!.py` and `LMMT!.spec` remain the unchanged 1.0 application and packaging.
+Build from PowerShell or Command Prompt: from Git Bash, PyInstaller can bundle unrelated DLLs from Git's folder. PyInstaller produces the release folder app, `dist/LMPT/LMPT!.exe`. The second command needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and wraps that folder into `dist/installer/LMPT-Setup-<version>.exe`. The installer needs no administrator rights: it installs into `%LOCALAPPDATA%\Programs\LMPT`, adds a Start menu entry (and optionally a desktop icon) and registers an uninstaller. The folder app starts about nine times faster than the old single-file build; see the [startup benchmarks](docs/startup-benchmarks.md). A portable single-file `dist/LMPT!.exe` is still available with `$env:LMPT_BUILD_MODE = 'onefile'` before the PyInstaller command. Every CI run on GitHub builds, installs, starts and uninstalls the installer and keeps it as a downloadable artifact for 14 days. `LMMT!.py` and `LMMT!.spec` remain the unchanged 1.0 application and packaging.
 
 ## Privacy and document quality
 

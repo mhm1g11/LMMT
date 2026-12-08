@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Portable one-file release; set LMPT_BUILD_MODE=folder for startup comparisons.
+# Release build: a folder (dist/LMPT) that packaging/windows/LMPT.iss turns into an
+# installer. LMPT_BUILD_MODE=onefile builds the slower-starting portable dist/LMPT!.exe.
 import os
 import importlib.util
 from pathlib import Path
@@ -29,8 +30,11 @@ options = dict(name="LMPT!",icon=str(assets/"app.ico"),
                version=str(root/"packaging/windows-version.txt"),debug=False,
                bootloader_ignore_signals=False,strip=False,upx=False,
                console=False,disable_windowed_traceback=False)
-if os.environ.get("LMPT_BUILD_MODE") == "folder":
-    exe = EXE(pyz,a.scripts,[],exclude_binaries=True,**options)
-    collect = COLLECT(exe,a.binaries,a.datas,name="LMPT-folder",strip=False,upx=False)
-else:
+mode = os.environ.get("LMPT_BUILD_MODE","folder").lower()
+if mode not in ("folder","onefile"):
+    raise SystemExit("LMPT_BUILD_MODE must be folder or onefile")
+if mode == "onefile":
     exe = EXE(pyz,a.scripts,a.binaries,a.datas,[],**options)
+else:
+    exe = EXE(pyz,a.scripts,[],exclude_binaries=True,**options)
+    collect = COLLECT(exe,a.binaries,a.datas,name="LMPT",strip=False,upx=False)

@@ -1,8 +1,9 @@
 # Continuous integration for LMPT!
 #
 # "tests" runs the unit tests on Windows (the real target) and Linux on every
-# push and pull request. "windows-build" builds the single-file and folder
-# executables with PyInstaller and measures how fast each one starts.
+# push and pull request. "windows-build" builds the release folder app and its
+# Inno Setup installer, checks that the installer installs, starts and
+# uninstalls, and compares startup with the portable single-file build.
 name: CI
 
 on:
@@ -50,10 +51,10 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   windows-build:
-    name: Windows exe build and startup timing
+    name: Windows installer build and startup timing
     runs-on: windows-latest
     needs: tests
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PYTHONUTF8: "1"
     steps:
@@ -65,31 +66,56 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install build dependencies
         run: python -m pip install -e ".[build,office]"
-      - name: Build single-file exe
+      - name: Build folder app (release)
         shell: pwsh
-        run: python -m PyInstaller --noconfirm --workpath build/onefile 'LMPT!.spec'
-      - name: Build folder exe
+        run: python -m PyInstaller --noconfirm --workpath build/folder 'LMPT!.spec'
+      - name: Build portable single-file exe (comparison)
         shell: pwsh
         env:
-          LMPT_BUILD_MODE: folder
-        run: python -m PyInstaller --noconfirm --workpath build/folder 'LMPT!.spec'
+          LMPT_BUILD_MODE: onefile
+        run: python -m PyInstaller --noconfirm --workpath build/onefile 'LMPT!.spec'
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - name: Build installer
+        shell: pwsh
+        run: python tools/build_windows_installer.py
+      - name: Install, start and uninstall (silent)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/installer/LMPT-Setup-*.exe | Select-Object -First 1
+          $target = Join-Path $env:RUNNER_TEMP 'LMPT-installed'
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$target" -Wait
+          if (-not (Test-Path "$target\LMPT!.exe")) { throw 'Installer did not install LMPT!.exe' }
+          python tools/benchmark_startup.py --exe "$target\LMPT!.exe" --runs 5 --output build/diagnostics/folder-startup.json
+          $uninstaller = Get-ChildItem "$target\unins*.exe" | Select-Object -First 1
+          Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          # The uninstaller relaunches itself from a temporary copy, so poll.
+          for ($i = 0; $i -lt 60 -and (Test-Path "$target\LMPT!.exe"); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path "$target\LMPT!.exe") { throw 'Uninstaller left LMPT!.exe behind' }
       - name: Measure startup (single-file)
         shell: pwsh
         run: python tools/benchmark_startup.py --exe 'dist/LMPT!.exe' --runs 5 --output build/diagnostics/onefile-startup.json
-      - name: Measure startup (folder)
-        shell: pwsh
-        run: python tools/benchmark_startup.py --exe 'dist/LMPT-folder/LMPT!.exe' --runs 5 --output build/diagnostics/folder-startup.json
       - name: Write summary
         shell: pwsh
-        run: python tools/ci_startup_summary.py build/diagnostics/onefile-startup.json build/diagnostics/folder-startup.json dist/LMPT-folder >> $env:GITHUB_STEP_SUMMARY
+        run: python tools/ci_startup_summary.py build/diagnostics/onefile-startup.json build/diagnostics/folder-startup.json dist/LMPT >> $env:GITHUB_STEP_SUMMARY
       - name: Upload startup results
         uses: actions/upload-artifact@v4
         with:
           name: startup-benchmark
           path: build/diagnostics/*.json
-      - name: Upload single-file exe
+      - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: LMPT-windows-onefile
+          name: LMPT-windows-installer
+          path: dist/installer/LMPT-Setup-*.exe
+          retention-days: 14
+      - name: Upload portable single-file exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: LMPT-windows-portable
           path: dist/LMPT!.exe
           retention-days: 14
