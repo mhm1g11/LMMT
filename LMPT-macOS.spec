@@ -45,6 +45,9 @@ app = BUNDLE(
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "Let Me PDF This! (LMPT!)",
         "LSApplicationCategoryType": "public.app-category.productivity",
+        # Shown once by macOS before LMPT! converts a file with Word or Excel.
+        "NSAppleEventsUsageDescription":
+            "LMPT! asks Word or Excel to save your document as a PDF.",
         # Offered under "Open With"; "Alternate" never takes over the default viewer.
         "CFBundleDocumentTypes": [
             {"CFBundleTypeName": "PDF document", "CFBundleTypeRole": "Editor",

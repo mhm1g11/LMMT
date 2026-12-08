@@ -96,6 +96,18 @@ class RefinementTests(unittest.TestCase):
         self.assertEqual(slider.display.text(),"80%")
         slider.close()
 
+    def test_size_slider_has_an_everyday_range_without_clamping(self):
+        slider=ValueSlider(6,72,12," pt",tooltip="Font size")
+        slider.slider.setSliderDown(True)
+        slider.slider.setSliderPosition(234)
+        slider.slider.setSliderDown(False)
+        self.assertEqual(slider.value(),23)
+        slider.setValue(200)
+        self.assertEqual((slider.value(),slider.slider.maximum()),(200,2000))
+        slider.setValue(12.5)
+        self.assertEqual((slider.value(),slider.slider.maximum()),(12.5,720))
+        slider.close()
+
     def test_accent_is_sampled_from_logo(self):
         with Image.open(Path(__file__).parents[1]/"src/lmmt/ui/assets/logo-master.png") as image:
             rgb=image.getpixel((round(image.width*.12),image.height//2))[:3]

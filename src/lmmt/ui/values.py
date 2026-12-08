@@ -10,6 +10,8 @@ class ValueSlider(QWidget):
         super().__init__(parent)
         self.setObjectName("contextGroup")
         self.suffix = suffix
+        self.limits = (low, high)
+        self.step = round(step*10)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(round(low*10),round(high*10))
         self.slider.setSingleStep(round(step*10))
@@ -30,6 +32,7 @@ class ValueSlider(QWidget):
         self.setFocusProxy(self.slider)
         self.setToolTip(tooltip)
         self.slider.valueChanged.connect(self._changed)
+        self.slider.actionTriggered.connect(self._snap)
         self.setValue(value)
         self._changed(self.slider.value())
 
@@ -39,7 +42,14 @@ class ValueSlider(QWidget):
         self.slider.setAccessibleDescription(self.display.text())
         self.valueChanged.emit(value)
 
+    def _snap(self, _action):
+        """Drags and clicks land on whole steps; exact stored values stay as they are."""
+        self.slider.setSliderPosition(round(self.slider.sliderPosition()/self.step)*self.step)
+
     def setValue(self, value):
+        # A value set elsewhere may lie outside the everyday range; never clamp it.
+        low, high = self.limits
+        self.slider.setRange(round(min(low, value)*10), round(max(high, value)*10))
         self.slider.setValue(round(value*10))
 
     def value(self):
