@@ -3,12 +3,13 @@ from collections import deque, OrderedDict
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSize, QThreadPool, QTimer, Slot, QPoint, QRect
-from PySide6.QtGui import QIcon, QImage, QPixmap, QKeySequence, QAction
+from PySide6.QtGui import (QIcon, QImage, QPixmap, QKeySequence, QAction, QActionGroup,
+                           QGuiApplication)
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QListWidgetItem, QPushButton, QSplitter, QLabel, QScrollArea,
     QFileDialog, QProgressBar, QComboBox, QMenu, QMessageBox, QToolBar, QDialog, QAbstractItemView,
-    QInputDialog, QLineEdit,
+    QInputDialog, QLineEdit, QApplication,
 )
 from lmmt.branding import WINDOW_TITLE, APP_NAME, app_icon
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
@@ -27,7 +28,8 @@ from lmmt.ui.signatures import SignatureDialog
 from lmmt.editing.elements import make_element, element_data, update_element, delete_element
 from lmmt.editing import add_annotation
 from lmmt.editing.assets import image_snapshot, SignatureStore
-from lmmt.ui.chrome import icon, ui_font, STYLE, ThumbnailDelegate
+from lmmt.ui.chrome import icon, ui_font, window_style, ThumbnailDelegate
+from lmmt.ui import theme
 from lmmt.ui.context import ContextToolbar
 from lmmt.ui.scrolling import DocumentScroll
 from lmmt.editing.geometry import centred_anchor, rotated_about_center, insertion_size
@@ -177,13 +179,25 @@ class MainWindow(QMainWindow):
         action.setShortcut(QKeySequence.StandardKey.Open)
         action.triggered.connect(self.choose_files)
         self.addAction(action)
-        self.setStyleSheet(STYLE)
+        self.appearance = "light"
+        self.setStyleSheet(window_style())
         self._menus()
         self._accessibility()
         self._update_controls()
 
     def _menus(self):
         """Native menu bar; macOS moves About into the application menu itself."""
+        appearance = self.menuBar().addMenu("&View").addMenu("Appearance")
+        group = QActionGroup(self)
+        self.appearance_actions = {}
+        for mode, text in (("system", "Match system"), ("light", "Light"), ("dark", "Dark")):
+            action = QAction(text, group)
+            action.setCheckable(True)
+            action.setChecked(mode == self.appearance)
+            action.triggered.connect(lambda checked=False, m=mode: self.choose_appearance(m))
+            appearance.addAction(action)
+            self.appearance_actions[mode] = action
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_scheme_changed)
         menu = self.menuBar().addMenu("&Help")
         self.about_action = QAction(f"About {APP_NAME}", self)
         self.about_action.setMenuRole(QAction.MenuRole.AboutRole)
@@ -193,6 +207,28 @@ class MainWindow(QMainWindow):
         self.update_action.setMenuRole(QAction.MenuRole.NoRole)
         self.update_action.triggered.connect(lambda: self.show_about(check=True))
         menu.addAction(self.update_action)
+
+    def choose_appearance(self, mode):
+        theme.save_mode(mode)
+        self.set_appearance(mode)
+
+    def set_appearance(self, mode):
+        """Apply system, light or dark chrome; document pages keep their colours."""
+        self.appearance = mode
+        self.appearance_actions[mode].setChecked(True)
+        theme.apply_mode(QApplication.instance(), mode)
+        self.setStyleSheet(window_style())
+        self.context.refresh_theme()
+        for widget in (self.rail, self.thumbnails.viewport(), self.scroll.empty_logo):
+            widget.update()
+        for action in self.rail_actions.values():
+            self.rail.widgetForAction(action).update()
+
+    @Slot()
+    def _system_scheme_changed(self, *args):
+        if (self.appearance == "system" and not self.closing
+                and theme.system_is_dark() != theme.is_dark()):
+            self.set_appearance("system")
 
     def show_about(self, check=False):
         from lmmt.ui.about import AboutDialog

@@ -25,6 +25,9 @@ def main():
     app.setStyle("Fusion")
     app.setFont(ui_font())
     window = MainWindow()
+    if not any(flag in sys.argv for flag in DIAGNOSTIC_FLAGS):
+        from lmmt.ui.theme import saved_mode
+        window.set_appearance(saved_mode())
     diagnostic = any(flag in sys.argv for flag in DIAGNOSTIC_FLAGS)
     if diagnostic:
         from lmmt.diagnostics import attach_diagnostics

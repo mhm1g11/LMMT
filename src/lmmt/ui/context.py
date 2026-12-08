@@ -120,7 +120,15 @@ class ContextToolbar(QWidget):
         label.setFixedSize(18,22)
         label.setToolTip(tooltip)
         label.setPixmap(icon(name).pixmap(QSize(18,18),self.devicePixelRatioF()))
+        label.setProperty("symbol",name)
         return label
+
+    def refresh_theme(self):
+        """Redraw the static icon labels in the current theme's colour."""
+        for label in self.findChildren(QLabel):
+            name = label.property("symbol")
+            if name:
+                label.setPixmap(icon(name).pixmap(QSize(18,18),self.devicePixelRatioF()))
 
     def _ensure_text(self):
         if self._text_built:

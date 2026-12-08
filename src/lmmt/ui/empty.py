@@ -3,6 +3,7 @@ from PySide6.QtCore import Qt,QRectF,QSize
 from PySide6.QtGui import QPainter,QColor
 from PySide6.QtWidgets import QWidget
 from lmmt.branding import app_icon
+from lmmt.ui.theme import color
 
 
 class EmptyWorkspace(QWidget):
@@ -14,7 +15,7 @@ class EmptyWorkspace(QWidget):
 
     def paintEvent(self,event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(),QColor("#e9eaec"))
+        painter.fillRect(self.rect(),QColor(color("#e9eaec")))
         painter.setOpacity(.10)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         side = max(1,min(360,round(min(self.width(),self.height())*.6)))

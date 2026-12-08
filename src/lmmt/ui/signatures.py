@@ -144,6 +144,10 @@ class SignatureDialog(QDialog):
         layout = QVBoxLayout(self)
         self.list_widget = QListWidget()
         self.list_widget.setIconSize(QSize(160, 64))
+        # Signatures are dark ink, so their list stays paper-white in both themes.
+        self.list_widget.setStyleSheet(
+            "QListWidget { background: white; color: #30343a; }"
+            "QListWidget::item:selected { background: #d5e7e9; color: #252a31; }")
         self.list_widget.itemDoubleClicked.connect(lambda item: self.use_selected())
         self.list_widget.currentItemChanged.connect(lambda *_: self._update_buttons())
         layout.addWidget(self.list_widget)
