@@ -28,6 +28,9 @@ The GitHub workflow `.github/workflows/macos.yml` runs the tests on macOS, build
 app and disk image, checks that the app starts and can import and export a PDF and an
 image, verifies the bundle and image, and keeps the `.dmg` as a 14-day artifact.
 
+To check that a built app can reach GitHub for update notices, run
+`"LMPT!.app/Contents/MacOS/LMPT" --update-report report.json`; `error` must be empty.
+
 ## Opening an unsigned build
 
 CI builds are only ad-hoc signed. macOS blocks them the first time with "Apple could

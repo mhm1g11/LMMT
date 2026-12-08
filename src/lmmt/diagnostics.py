@@ -9,6 +9,7 @@ def attach_diagnostics(app,window,argv,phases):
     def argument(flag):
         return Path(argv[argv.index(flag)+1]).resolve() if flag in argv else None
     startup_path,import_path = argument("--startup-report"),argument("--import-report")
+    update_path = argument("--update-report")
     def write(path,data):
         path.parent.mkdir(parents=True,exist_ok=True)
         path.write_text(json.dumps(data,indent=2),encoding="utf-8")
@@ -26,7 +27,13 @@ def attach_diagnostics(app,window,argv,phases):
                       qt_import=phases["qt_loaded"]-phases["entry"],ui_import=phases["ui_loaded"]-phases["qt_loaded"],
                       construction_and_paint=ready-phases["ui_loaded"],title=window.windowTitle(),
                       engines_loaded=[name for name in ("pypdf","pypdfium2","PIL.Image","pythoncom") if name in __import__("sys").modules]))
-            if import_path:
+            if update_path:
+                # Proves a packaged build can reach GitHub over TLS.
+                from lmmt.ui.updates import UpdateChecker
+                self.checker = UpdateChecker(self)
+                self.checker.finished.connect(self.update_done)
+                self.checker.check()
+            elif import_path:
                 inputs = argv[argv.index("--import-report")+2:]
                 window.import_files(inputs)
                 self.poll = QTimer(self)
@@ -35,6 +42,9 @@ def attach_diagnostics(app,window,argv,phases):
                 self.poll.start()
             elif "--quit-after-startup" in argv:
                 window.close()
+        def update_done(self,release,error):
+            write(update_path,dict(release=release,error=error))
+            window.close()
         def imports_done(self):
             if window.import_task or window.pending:
                 return

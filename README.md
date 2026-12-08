@@ -76,7 +76,7 @@ Build from PowerShell or Command Prompt: from Git Bash, PyInstaller can bundle u
 
 ## Privacy and document quality
 
-PDF processing takes place on your computer. LMPT! needs no online account or cloud conversion service.
+PDF processing takes place on your computer. LMPT! needs no online account or cloud conversion service. The only network request it makes itself is the update check, which asks github.com for the latest release when the app starts; no document or personal data is sent, and you can turn it off under About LMPT!.
 
 Original documents are never modified. Edits live in a working copy and are written to a separate PDF on export. Compression never rasterises pages, but lossy presets reduce image quality.
 

@@ -13,6 +13,7 @@ Tick each item. Note anything odd with the file type and what you did.
 - [ ] Import that protected copy back: wrong password, right password, and Cancel.
 - [ ] Print a page. Save compressed and compare quality.
 - [ ] Scroll a long PDF (100+ pages) and zoom.
+- [ ] About LMPT!: check the version, both links and "Check for updates".
 
 ## Mac (Apple silicon)
 

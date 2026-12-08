@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QEvent, QTimer
 
-DIAGNOSTIC_FLAGS = ("--startup-report", "--import-report")
+DIAGNOSTIC_FLAGS = ("--startup-report", "--import-report", "--update-report")
 
 
 def files_from_arguments(argv):

@@ -36,6 +36,7 @@ Implemented on v2-development:
 12. Open files from Finder/Explorer and the command line; document-wide page numbers
     and watermark with preview, undo and vector export; opening password-protected
     PDFs and saving AES-256 protected copies.
+13. About box and update notice from GitHub Releases (no automatic installation).
 
 Outstanding (not implemented):
 

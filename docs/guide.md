@@ -51,6 +51,14 @@ unnumbered. Numbers follow the current page order; an extract is numbered as its
 file. Both appear in the preview and thumbnails, are included when saving, printing
 and compressing, can be undone, and are untick-to-remove.
 
+## About and updates
+
+Help > About LMPT! (on macOS, the LMPT! application menu) shows the version and
+component licences, links to the project and bug reports, and has **Check for
+updates**. LMPT! also checks GitHub Releases a few seconds after starting and, if a
+newer version exists, offers to open its download page. It never downloads or
+installs anything itself. Untick the box in About to stop the startup check.
+
 ## Passwords
 
 Importing a protected PDF asks for its password; Cancel marks only that file as
