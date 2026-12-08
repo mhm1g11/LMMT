@@ -24,7 +24,8 @@
   distribution name and python -m lmmt launch command unchanged.
 - Keep LMMT!.spec, logo.png and logo.ico with the untouched legacy app.
 - V2 branding assets belong in src/lmmt/ui/assets; regenerate sizes with
-  tools/build_brand_assets.py. Package v2 with LMPT!.spec.
+  tools/build_brand_assets.py. Package v2 with LMPT!.spec (Windows) and
+  LMPT-macOS.spec via tools/build_macos_app.py (macOS; keep build output out of iCloud).
 - Preserve read access to existing LMMT signature libraries; new saves use LMPT.
 
 - Sampled theme accent is #075965; never recolour document annotations as theme.

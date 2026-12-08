@@ -1,4 +1,4 @@
-"""Derive release PNG/ICO assets from the transparent LMPT! master.
+"""Derive release PNG/ICO/ICNS assets from the transparent LMPT! master.
 
 Run from the repository root: python tools/build_brand_assets.py
 Background extraction is already captured in logo-master.png; this step only
@@ -24,7 +24,16 @@ def main():
                 with master.resize((size,size), Image.Resampling.LANCZOS) as image:
                     image.save(ASSETS / f"icon-{size}.png", optimize=True)
             master.save(ASSETS / "app.ico", sizes=[(size,size) for size in ICO_SIZES])
+    build_icns()
+
+
+def build_icns():
+    """macOS application icon (16-1024 px) for LMPT-macOS.spec."""
+    with Image.open(ASSETS / "logo-master.png") as source:
+        with source.convert("RGBA").resize((1024,1024), Image.Resampling.LANCZOS) as image:
+            image.save(ASSETS / "app.icns")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    build_icns() if "--icns-only" in sys.argv else main()

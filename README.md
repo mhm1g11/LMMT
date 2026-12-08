@@ -37,7 +37,7 @@ Signature insertion is for visual signing. It is not a cryptographic digital sig
 
 ### Not yet available
 
-OCR, redaction, page cropping, password protection, editing existing PDF text, saving and reopening a working project, and a macOS build. See the [roadmap](docs/roadmap.md).
+OCR, redaction, page cropping, password protection, editing existing PDF text, and saving and reopening a working project. See the [roadmap](docs/roadmap.md).
 
 ## One workspace
 
@@ -86,7 +86,7 @@ Original documents are never modified. Edits live in a working copy and are writ
 | pypdfium2 | PDF rendering and text extraction |
 | Pillow | Image processing |
 | Lucide | Interface icons |
-| PyInstaller | Standalone Windows executable |
+| PyInstaller | Standalone Windows executable and macOS app |
 
 ## Documentation
 
@@ -94,6 +94,7 @@ Original documents are never modified. Edits live in a working copy and are writ
 - [Editing tools](docs/editing.md): text, images, signatures, highlighting and drawing
 - [Refinements and diagnostics](docs/usability.md) and [startup benchmarks](docs/startup-benchmarks.md)
 - [Architecture](docs/architecture.md), [branding and packaging](docs/branding.md) and [roadmap](docs/roadmap.md)
+- [macOS app](docs/macos.md): building `LMPT!.app`, opening unsigned builds, signing and notarization
 
 ## Feedback
 

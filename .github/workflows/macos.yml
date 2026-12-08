@@ -1,0 +1,81 @@
+# macOS application build for LMPT!.
+#
+# Runs the unit tests on macOS, builds dist/LMPT!.app and a .dmg with
+# tools/build_macos_app.py, checks that the bundled app starts and can import
+# and export a PDF and an image, and uploads the disk image. The app is
+# ad-hoc signed only; Developer ID signing and notarization are manual release
+# steps described in docs/macos.md.
+name: macOS
+
+on:
+  push:
+    branches: [v2-development]
+  pull_request:
+    branches: [v2-development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-app:
+    name: macOS app build (Apple silicon)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install dependencies
+        run: python -m pip install -e ".[build]"
+      - name: Run unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Build app and disk image
+        run: python tools/build_macos_app.py
+      - name: Check the app starts
+        run: python tools/benchmark_startup.py --exe 'dist/LMPT!.app/Contents/MacOS/LMPT' --runs 3 --output build/diagnostics/macos-startup.json
+      - name: Check the app imports and exports
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p build/probe
+          python -c "
+          from PIL import Image
+          from pypdf import PdfWriter
+          Image.new('RGB', (400, 300), 'teal').save('build/probe/image.png')
+          writer = PdfWriter(); writer.add_blank_page(300, 400); writer.add_blank_page(300, 400)
+          writer.write('build/probe/two.pdf')"
+          'dist/LMPT!.app/Contents/MacOS/LMPT' --import-report build/probe/report.json build/probe/two.pdf build/probe/image.png
+          python -c "
+          import json, sys
+          report = json.load(open('build/probe/report.json'))
+          print(report)
+          sys.exit(0 if report['failed'] == 0 and report['pages'] == 3 and report['export'] else 1)"
+      - name: Verify bundle signature and metadata
+        run: |
+          codesign --verify --deep --strict 'dist/LMPT!.app'
+          plutil -p 'dist/LMPT!.app/Contents/Info.plist'
+          hdiutil verify dist/LMPT-*-macOS-*.dmg
+      - name: Upload disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: LMPT-macOS
+          path: dist/LMPT-*-macOS-*.dmg
+          retention-days: 14
+      - name: Upload startup results
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-startup-benchmark
+          path: build/diagnostics/*.json
