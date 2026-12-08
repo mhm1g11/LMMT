@@ -20,6 +20,8 @@ Implemented on v2-development:
 
 8. LMPT! public branding, transparent logo/PNG/ICO assets, application/taskbar icons
    and separate Windows packaging; internal `lmmt` imports and legacy app preserved.
+   Windows now ships as the faster-starting folder build inside a per-user Inno
+   Setup installer, which CI builds, installs, starts and uninstalls on every run.
 9. Manual-test refinements: accent colour, compact toolbar, text-insertion fix,
    Word/Excel import in the packaged app, detailed import errors and deferred
    engine loading.
@@ -33,7 +35,6 @@ Implemented on v2-development:
 
 Outstanding (not implemented):
 
-- Single-file executable startup time; decide whether to ship the folder build.
 - PowerPoint import verification, and macro disabling to match Word/Excel.
 - Manual printer-driver, Office and cross-monitor DPI compatibility testing on
   supported Windows installations; broader real-world PDF fixtures.

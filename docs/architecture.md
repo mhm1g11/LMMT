@@ -340,7 +340,7 @@ and commit once on release; text placement is captured before a modal event loop
 EmptyWorkspace paints a DPI-aware, low-opacity logo outside the page canvas stack.
 
 The release spec uses targeted PDFium data/binary collection and explicit COM
-modules, with a build-time Office dependency check. Folder mode is a benchmark
-option; one-file remains the default. Opt-in diagnostics measure first paint or
+modules, with a build-time Office dependency check. The folder build is the
+release default and ships inside an Inno Setup installer; one-file remains an option. Opt-in diagnostics measure first paint or
 exercise the real asynchronous import queue and assembled export in a frozen app.
 See [usability refinements](usability.md) and [benchmarks](startup-benchmarks.md).

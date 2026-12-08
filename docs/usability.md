@@ -77,15 +77,15 @@ Qt platform, reports every sample and the median, and keeps OS caches intact. Th
 first sample is reported separately; these are not forced cold-cache measurements.
 Desktop compositor, antivirus and storage can change user-visible results.
 
-The default `LMPT!.spec` remains the portable single-file release. For comparison:
+The default `LMPT!.spec` builds the folder release that the installer wraps. For comparison:
 
 ```powershell
-$env:LMPT_BUILD_MODE = 'folder'
 python -m PyInstaller --noconfirm 'LMPT!.spec'
-python tools/benchmark_startup.py --exe 'dist/LMPT-folder/LMPT!.exe' --runs 3 --output build/diagnostics/folder-startup.json
-Remove-Item Env:LMPT_BUILD_MODE
+python tools/benchmark_startup.py --exe 'dist/LMPT/LMPT!.exe' --runs 3 --output build/diagnostics/folder-startup.json
+$env:LMPT_BUILD_MODE = 'onefile'
 python -m PyInstaller --noconfirm 'LMPT!.spec'
 python tools/benchmark_startup.py --exe 'dist/LMPT!.exe' --runs 3 --output build/diagnostics/onefile-startup.json
+Remove-Item Env:LMPT_BUILD_MODE
 ```
 
 The spec excludes unused Tk, NumPy, test/notebook, Qt WebEngine/QML/Quick/multimedia

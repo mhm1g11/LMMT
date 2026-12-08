@@ -33,11 +33,16 @@ Lucide tool icons remain unchanged and retain their existing licence.
 Install `.[build]` (or `.[build,office]` on Windows for Office COM support). Build a
 wheel with `python -m build --wheel --no-isolation`; branding files are package data.
 The Windows build extra also installs required pywin32 COM support. Build the Windows application with
-`python -m PyInstaller --clean --noconfirm "LMPT!.spec"`. It emits `dist/LMPT!.exe`
+`python -m PyInstaller --clean --noconfirm "LMPT!.spec"`. It emits the folder app
+`dist/LMPT/LMPT!.exe` (set `LMPT_BUILD_MODE=onefile` for a portable `dist/LMPT!.exe`)
 using `packaging/launch_lmpt.py`, includes the Qt/PDFium dependencies and both UI
 asset directories, and embeds `packaging/windows-version.txt` product properties.
-Build Windows executables on Windows; code signing/installer distribution are
-separate release steps. Generated build/dist output is ignored by git.
+Build Windows executables on Windows. `python tools/build_windows_installer.py`
+then runs Inno Setup 6 on `packaging/windows/LMPT.iss` to produce
+`dist/installer/LMPT-Setup-<version>.exe`, a per-user installer whose Start menu
+shortcut carries the same taskbar identity as the running app. Never change the
+script's AppId, which Windows uses to recognise upgrades. Code signing is a
+separate release step. Generated build/dist output is ignored by git.
 
 The legacy `LMMT!.py`, `LMMT!.spec`, `logo.png` and `logo.ico` remain unchanged and
 continue to serve the legacy application. Public documentation may refer to those

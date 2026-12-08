@@ -43,8 +43,10 @@ bootloader, archive extraction, native DLL loading and runtime hooks. The probe
 does not split those components further. Network I/O, filesystem cache state and
 antivirus scanning can affect them; no individual external cause was proven.
 Deferring Python imports helps GUI initialisation but cannot remove required
-one-file extraction. The **portable single-file executable remains the default**
-as requested; folder mode remains an optional build/benchmark path.
+one-file extraction. Following these results and the GitHub CI
+measurement (folder 0.20 s against single-file 1.82 s median), the **folder build is
+now the release default**, distributed with an Inno Setup installer. The portable
+single-file executable remains available with `LMPT_BUILD_MODE=onefile`.
 
 These are local observations with substantial variation and only three samples per
 format. Offscreen painting excludes the desktop compositor and differs from native
