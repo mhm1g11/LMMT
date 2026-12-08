@@ -2,6 +2,7 @@
 from pathlib import Path
 from functools import lru_cache
 from lmmt.branding import ACCENT,ACCENT_TINT,RAIL_BACKGROUND
+from lmmt.ui.theme import color, themed, is_dark
 from tempfile import TemporaryDirectory
 from PySide6.QtCore import Qt, QSize, QRect, QRectF
 from PySide6.QtGui import QIcon, QFont, QColor, QPixmap, QPainter, QIconEngine
@@ -27,7 +28,8 @@ class SvgIconEngine(QIconEngine):
         painter.save()
         if mode == QIcon.Mode.Disabled:
             painter.setOpacity(.3)
-        data = self.data.replace(b"#42474f",ACCENT.encode()) if state == QIcon.State.On or mode == QIcon.Mode.Selected else self.data
+        selected = state == QIcon.State.On or mode == QIcon.Mode.Selected
+        data = self.data.replace(b"#42474f", color(ACCENT if selected else "#42474f").encode())
         QSvgRenderer(data).render(painter, QRectF(rect))
         painter.restore()
 
@@ -61,7 +63,9 @@ def ui_font():
 # also work when the installed package lives on a UNC share. Kept until exit.
 _STYLE_ASSETS = TemporaryDirectory(prefix="lmmt-theme-")
 for _name in ("chevron-down", "chevron-up"):
-    (Path(_STYLE_ASSETS.name) / f"{_name}.svg").write_bytes((ICON_ROOT / f"{_name}.svg").read_bytes())
+    _data = (ICON_ROOT / f"{_name}.svg").read_bytes()
+    (Path(_STYLE_ASSETS.name) / f"{_name}.svg").write_bytes(_data)
+    (Path(_STYLE_ASSETS.name) / f"{_name}-dark.svg").write_bytes(_data.replace(b"#42474f", b"#d3d7dc"))
 
 STYLE = """
 QMainWindow, QWidget { background: #f5f5f5; color: #30343a; }
@@ -124,6 +128,22 @@ QLabel#dropZone { background: #f7f7f8; border: 1px dashed #c9cdd2; border-radius
 """.replace("$ASSETS", Path(_STYLE_ASSETS.name).as_posix())
 
 
+def window_style():
+    """STYLE in the current theme."""
+    style = themed(STYLE)
+    if is_dark():
+        style = style.replace("chevron-down.svg", "chevron-down-dark.svg")
+        style = style.replace("chevron-up.svg", "chevron-up-dark.svg")
+        # Fusion outlines tick boxes in a shade of the window colour: invisible when dark.
+        style += """
+QCheckBox::indicator, QGroupBox::indicator { width: 13px; height: 13px; border-radius: 3px;
+    border: 1px solid #8a9199; background: #17191b; }
+QCheckBox::indicator:checked, QGroupBox::indicator:checked { border: 1px solid #4fb3c1;
+    background: #4fb3c1; }
+"""
+    return style
+
+
 class ThumbnailDelegate(QStyledItemDelegate):
     """Fixed logical row, centred icon above its centred page number."""
     WIDTH, HEIGHT = 120, 166
@@ -135,15 +155,15 @@ class ThumbnailDelegate(QStyledItemDelegate):
         painter.save()
         rect = option.rect.adjusted(3, 2, -3, -2)
         if option.state & QStyle.StateFlag.State_Selected:
-            painter.fillRect(rect, QColor("#d5e7e9"))
+            painter.fillRect(rect, QColor(color("#d5e7e9")))
         elif option.state & QStyle.StateFlag.State_MouseOver:
-            painter.fillRect(rect, QColor("#e0e2e5"))
+            painter.fillRect(rect, QColor(color("#e0e2e5")))
         image = index.data(Qt.ItemDataRole.DecorationRole)
         if image and not image.isNull():
             image.paint(painter, QRect(rect.center().x()-52, rect.top()+5, 104, 132),
                         Qt.AlignmentFlag.AlignCenter)
         painter.setFont(option.font)
-        painter.setPen(QColor("#4c535d"))
+        painter.setPen(QColor(color("#4c535d")))
         painter.drawText(QRect(rect.left(), rect.bottom()-23, rect.width(), 20),
                          Qt.AlignmentFlag.AlignCenter, str(index.data()))
         painter.restore()

@@ -29,6 +29,7 @@
 - Preserve read access to existing LMMT signature libraries; new saves use LMPT.
 
 - Sampled theme accent is #075965; never recolour document annotations as theme.
+  Chrome colours go through ui.theme (light values with dark counterparts).
 - Capture insertion geometry before modal dialogs; require finite positive boxes.
 - Keep the empty workspace font-free and defer PDF/image/COM engines until needed.
 - Passwords are never stored in Document, history or logs. Page numbers and watermark

@@ -31,6 +31,7 @@ Version 2.0 expands that idea into a visual PDF workspace. The new name, **Let M
 | Undo and redo | Reverse or restore changes. |
 | Page numbers and watermark | Number every page or stamp text such as DRAFT across it. |
 | Passwords | Open protected PDFs and save AES-256 protected copies. |
+| Light and dark mode | Follows your system, or choose under View > Appearance. |
 | Open with | Open PDFs and images from Finder or Explorer. |
 | Print | Print the assembled document with its edits and annotations. |
 | Save PDF | Export to a new PDF without rasterising pages. |

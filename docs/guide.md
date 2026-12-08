@@ -51,6 +51,12 @@ unnumbered. Numbers follow the current page order; an extract is numbered as its
 file. Both appear in the preview and thumbnails, are included when saving, printing
 and compressing, can be undone, and are untick-to-remove.
 
+## Light and dark mode
+
+View > Appearance offers **Match system** (the default), **Light** and **Dark**; the
+choice is remembered. Only the application around the document changes: pages,
+annotations, printing and saved files are identical in both.
+
 ## About and updates
 
 Help > About LMPT! (on macOS, the LMPT! application menu) shows the version and

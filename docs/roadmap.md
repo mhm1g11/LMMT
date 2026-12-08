@@ -37,6 +37,7 @@ Implemented on v2-development:
     and watermark with preview, undo and vector export; opening password-protected
     PDFs and saving AES-256 protected copies.
 13. About box and update notice from GitHub Releases (no automatic installation).
+14. Light and dark appearance, following the system by default.
 
 Outstanding (not implemented):
 
