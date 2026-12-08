@@ -1,17 +1,21 @@
 """Word, Excel and PowerPoint for Mac, driven with AppleScript.
 
-Office for Mac is sandboxed and asks for access to folders it has not been given,
-so a uniquely named copy of the input is converted in one fixed LMPT! folder (one
-question at most) and removed afterwards. Only that copy is opened and closed; other open
-documents are left alone, and the app is quit only if this started it.
+Office for Mac is sandboxed and asks for access to files it has not been given. A copy
+of the input is therefore converted under the same names in one LMPT! folder every time,
+so that an allowed file stays allowed; the copy is deleted
+afterwards. Only that copy is opened and closed; other open documents are left alone, and
+the app is quit only if this started it. LibreOffice, which asks nothing, is preferred
+(see legacy.convert_to_pdf).
 """
 import shutil
 import subprocess
+import threading
 from pathlib import Path
-from uuid import uuid4
 
 APPLICATIONS = (Path("/Applications"), Path.home() / "Applications")
 STAGING_ROOT = Path.home() / "Library" / "Application Support" / "LMPT" / "office"
+STAGING_NAME = "LMPT-conversion"
+_LOCK = threading.Lock()  # The fixed names allow one conversion at a time.
 # Macro-enabled formats are never handed to Office: AppleScript cannot force macros off.
 APPS = {
     "Microsoft Word": (".doc", ".docx", ".rtf", ".odt"),
@@ -30,6 +34,9 @@ on run argv
     set wasRunning to application "{app}" is running
     with timeout of 280 seconds
         tell application "{app}"
+            try
+                close {kind} itemName saving no
+            end try
             try
 {convert}
             on error failure number code
@@ -94,18 +101,20 @@ def missing_message(extension):
 
 def convert(source, target_pdf, app):
     source, target_pdf = Path(source), Path(target_pdf)
-    STAGING_ROOT.mkdir(parents=True, exist_ok=True)
-    copy = STAGING_ROOT / f"lmpt-{uuid4().hex}{source.suffix.lower()}"
+    copy = STAGING_ROOT / f"{STAGING_NAME}{source.suffix.lower()}"
     produced = copy.with_suffix(".pdf")
-    try:
-        shutil.copyfile(source, copy)
-        run_script(SCRIPTS[app], [str(copy), str(produced), copy.name], app)
-        if not produced.is_file() or not produced.stat().st_size:
-            raise RuntimeError(f"{app} did not produce a PDF for {source.name}.")
-        shutil.move(str(produced), str(target_pdf))
-    finally:
-        copy.unlink(missing_ok=True)
-        produced.unlink(missing_ok=True)
+    with _LOCK:
+        STAGING_ROOT.mkdir(parents=True, exist_ok=True)
+        try:
+            produced.unlink(missing_ok=True)  # Never return an earlier file's output.
+            shutil.copyfile(source, copy)
+            run_script(SCRIPTS[app], [str(copy), str(produced), copy.name], app)
+            if not produced.is_file() or not produced.stat().st_size:
+                raise RuntimeError(f"{app} did not produce a PDF for {source.name}.")
+            shutil.move(str(produced), str(target_pdf))
+        finally:
+            copy.unlink(missing_ok=True)
+            produced.unlink(missing_ok=True)
 
 
 def run_script(script, arguments, app):

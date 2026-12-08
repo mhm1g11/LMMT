@@ -138,6 +138,16 @@ def convert_with_libreoffice(
         )
 
 
+def _libreoffice_succeeds(source: Path, target_pdf: Path) -> bool:
+    if not find_libreoffice():
+        return False
+    try:
+        convert_with_libreoffice(source, target_pdf)
+    except Exception:
+        return False
+    return True
+
+
 # ============================================================
 # MICROSOFT OFFICE CONVERSION
 # ============================================================
@@ -479,9 +489,11 @@ def convert_to_pdf(
 
                 office_error = exc
 
-        # On a Mac, use Word or Excel when installed.
-        elif sys.platform == "darwin":
+        # On a Mac, LibreOffice converts silently; Office asks for permissions,
+        # so it is used only without LibreOffice or when LibreOffice fails.
+        elif sys.platform == "darwin" and not _libreoffice_succeeds(source, target_pdf):
 
+            target_pdf.unlink(missing_ok=True)
             app = macoffice.office_app_for(ext)
 
             if app:
@@ -495,6 +507,10 @@ def convert_to_pdf(
                 except Exception as exc:
 
                     office_error = exc
+
+        elif sys.platform == "darwin":
+
+            return  # LibreOffice already produced the PDF.
 
         target_pdf.unlink(missing_ok=True)  # A failed export may leave a partial PDF.
 

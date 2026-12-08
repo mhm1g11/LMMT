@@ -56,6 +56,30 @@ class MacOfficeTests(unittest.TestCase):
             for extension in macoffice.MACRO_EXTENSIONS:
                 self.assertIsNone(macoffice.office_app_for(extension))
 
+    def test_names_stay_the_same_so_office_can_remember_access(self):
+        seen = []
+
+        def run(script, arguments, app):
+            seen.append(arguments)
+            Path(arguments[1]).write_bytes(b"%PDF")
+
+        with patch.object(macoffice, "run_script", run):
+            for index in range(2):
+                macoffice.convert(self.source, self.root / f"{index}.pdf", "Microsoft Word")
+        self.assertEqual(seen[0], seen[1])
+
+    def test_mac_prefers_libreoffice_and_leaves_office_alone(self):
+        def silent(source, target):
+            target.write_bytes(b"%PDF")
+
+        with patch.object(sys, "platform", "darwin"), patch.object(legacy.os, "name", "posix"), \
+                patch.object(legacy, "find_libreoffice", return_value="soffice"), \
+                patch.object(legacy, "convert_with_libreoffice", silent), \
+                patch.object(macoffice, "convert") as office:
+            legacy.convert_to_pdf(self.source, self.target)
+        office.assert_not_called()
+        self.assertEqual(self.target.read_bytes(), b"%PDF")
+
     def test_mac_without_a_converter_says_what_to_install(self):
         slides = self.root / "talk.pptx"
         slides.write_bytes(b"slides")
