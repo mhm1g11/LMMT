@@ -39,7 +39,10 @@ Outstanding (not implemented):
   and keyboard navigation review.
 - Portable project save/open (deferred), richer typography and packaging/migration.
 - OCR and advanced text-layout selection, editing imported native annotations.
-- Page cropping, password protection, a published 2.0 release and a macOS build.
+- Page cropping, password protection and a published 2.0 release.
+- macOS: Developer ID signing and notarization (needs an Apple Developer account),
+  opening PDFs from Finder, and Intel or universal builds. The Apple silicon
+  `LMPT!.app` and `.dmg` are built in CI; see [macOS](macos.md).
 
 Redaction is not implemented. Retire duplicated legacy conversion only after
 explicit approval and compatibility validation.
