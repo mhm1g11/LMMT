@@ -40,7 +40,8 @@ to_dict/from_dict support schema version 1 and preserve IDs through JSON round t
 Paths are machine-specific; portable project bundles and migrations are future work.
 
 History stores snapshots. A new edit after undo clears redo; no-op edits do not.
-History is single-owner and unbounded for now; workers should return results to the
+History is single-owner and keeps at most 200 undo steps (lmmt.history.DEFAULT_LIMIT);
+the window drops view state for released snapshots; workers should return results to the
 controller rather than mutate shared state.
 
 ## Source protection and conversion
@@ -57,6 +58,15 @@ write a temporary destination then replace atomically, and fail explicitly for
 unsupported annotation types. Rendering workers should own/close PDFium handles and
 cache by source/page/rotation/scale/element payloads, not by current list index. Cancellation, encrypted
 PDF handling, cache policy and thread/process boundaries remain future work.
+
+## Large documents
+
+The continuous view computes page positions arithmetically and keeps placeholder
+widgets and canvases only for pages near the viewport, so widget count does not grow
+with page count. Edits that keep page order update thumbnail rows in place, and
+page-ID lookups use tables rebuilt only when the immutable page tuple changes.
+Import reads page sizes in the same pypdf pass that validates the PDF.
+tools/benchmark_large_document.py measures import, edit, undo and scroll times.
 
 ## Development
 

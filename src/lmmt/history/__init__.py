@@ -1,11 +1,24 @@
-"""Snapshot undo/redo; owned by the future UI controller."""
+"""Bounded snapshot undo/redo; owned by the UI controller."""
+from collections import deque
+
 from lmmt.document import Document
+
+DEFAULT_LIMIT = 200
 
 
 class History:
-    def __init__(self, document: Document):
+    """Undo/redo over immutable snapshots.
+
+    At most ``limit`` undo steps are kept; the oldest is dropped first. Redo
+    can never exceed the undo limit because it only holds undone steps.
+    """
+
+    def __init__(self, document: Document, limit: int = DEFAULT_LIMIT):
+        if type(limit) is not int or limit < 1:
+            raise ValueError("History limit must be a positive integer")
+        self.limit = limit
         self.current = document
-        self._undo: list[Document] = []
+        self._undo: deque[Document] = deque(maxlen=limit)
         self._redo: list[Document] = []
 
     def apply(self, document: Document):
@@ -28,6 +41,9 @@ class History:
             self.current = self._redo.pop()
         return self.current
 
+    def snapshots(self):
+        """Every snapshot still reachable through undo, redo or the present."""
+        return (*self._undo, self.current, *reversed(self._redo))
 
     @property
     def can_undo(self):

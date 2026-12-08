@@ -27,6 +27,10 @@ Implemented on v2-development:
     it later. Stored per user (Windows %LOCALAPPDATA%, macOS Application Support,
     Linux XDG data); older LMMT libraries are still read and never changed.
 
+11. Large documents and accessibility: bounded undo (200 steps), widgets limited to
+    pages near the viewport, in-place edits for thousands of pages, single-pass import,
+    screen-reader names, F6 area cycling, zoom/page shortcuts and arrow-key nudging.
+
 Outstanding (not implemented):
 
 - Single-file executable startup time; decide whether to ship the folder build.
@@ -35,8 +39,7 @@ Outstanding (not implemented):
   supported Windows installations; broader real-world PDF fixtures.
 - Outline/form/signed-document compatibility, advanced colour management and more
   image encodings for compression; placement-aware image DPI optimisation.
-- Bounded history, performance profiling for very large documents, accessibility
-  and keyboard navigation review.
+- Screen-reader testing with VoiceOver and Windows Narrator on real installations.
 - Portable project save/open (deferred), richer typography and packaging/migration.
 - OCR and advanced text-layout selection, editing imported native annotations.
 - Page cropping, password protection, a published 2.0 release and a macOS build.

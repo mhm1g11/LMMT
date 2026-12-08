@@ -29,6 +29,14 @@ pages are inserted after the current page.
 | Ctrl+Shift+Z or Ctrl+Y | Redo |
 | Ctrl+S | Save PDF |
 | Ctrl+P | Print |
+| Ctrl++ / Ctrl+- / Ctrl+0 | Zoom in / zoom out / fit page |
+| Ctrl+Page Down / Ctrl+Page Up | Next / previous page |
+| F6 / Shift+F6 | Move between files, pages, document and tools |
+| Arrow keys (Shift for 10 pt) | Move the selected text, image or signature by 1 pt |
+
+On macOS, Ctrl in this table is the Command key. Undo keeps the last 200 steps;
+older steps are dropped. Screen readers announce each page thumbnail with its
+number, file, original page, rotation and number of edits.
 
 Save and Extract write new PDFs in current document order, keeping original page
 content without re-rendering it. Source files cannot be overwritten. Document-level
