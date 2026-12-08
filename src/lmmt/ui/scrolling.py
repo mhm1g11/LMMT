@@ -26,17 +26,26 @@ class DocumentScroll(QScrollArea):
         self.zoom = "Fit page"
         self.signature = None
         self.active_id = None
+        self._index = {}
+        self._view = None
+        self.body_width = 0
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
 
     def configure(self, pages, sizes, zoom):
         self.empty_logo.setVisible(not pages)
         self.empty_logo.setGeometry(self.viewport().rect())
         self.empty_logo.raise_()
-        signature = (tuple((p.id, p.source_id, p.source_page_index, p.rotation) for p in pages),
-                     zoom, self.viewport().width(), self.viewport().height())
+        view = (zoom, self.viewport().width(), self.viewport().height())
+        # Fast path: the same immutable page tuple and view need no layout pass.
+        if pages is self.pages and view == self._view and self.signature is not None:
+            self.sizes = sizes
+            return
+        self._view = view
+        signature = (tuple((p.id, p.source_id, p.source_page_index, p.rotation) for p in pages), *view)
         old_index = self.index(self.active_id)
         old_y = self.positions[old_index] if old_index is not None else 0
         self.pages, self.sizes, self.zoom = pages, sizes, zoom
+        self._index = {p.id: i for i, p in enumerate(pages)}
         if signature == self.signature:
             return
         blocker = QSignalBlocker(self.verticalScrollBar())
@@ -65,23 +74,43 @@ class DocumentScroll(QScrollArea):
             self.boxes.append((pw, ph))
             width = max(width, pw+24)
             y += ph+18
+        self.body_width = width
         self.body.resize(width, max(y, self.viewport().height()))
-        for i, page in enumerate(pages):
-            slot = self.slots.get(page.id)
-            if slot is None:
-                slot = QLabel("Loading...", self.body)
-                slot.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                slot.setStyleSheet("background: white; color: #8a8e95; border-radius: 2px;")
-                slot.show()
-                self.slots[page.id] = slot
-            w, h = self.boxes[i]
-            slot.setGeometry((width-w)//2, self.positions[i], w, h)
-            canvas = self.canvases.get(page.id)
-            if canvas:
-                canvas.move(0, 0)
+        for page_id, slot in self.slots.items():
+            self._place(slot, self._index[page_id])
         index = self.index(anchor)
         if index is not None:
             self.verticalScrollBar().setValue(self.positions[index]+offset)
+        self.place_slots()
+
+    def _place(self, slot, i):
+        w, h = self.boxes[i]
+        slot.setGeometry((self.body_width-w)//2, self.positions[i], w, h)
+        slot.setAccessibleName(f"Page {i+1} of {len(self.pages)}")
+
+    def _ensure_slot(self, page_id):
+        slot = self.slots.get(page_id)
+        if slot is None:
+            slot = QLabel("Loading...", self.body)
+            slot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            slot.setStyleSheet("background: white; color: #8a8e95; border-radius: 2px;")
+            self._place(slot, self._index[page_id])
+            slot.show()
+            self.slots[page_id] = slot
+        return slot
+
+    def place_slots(self, margin=2):
+        """Keep page placeholders only near the viewport; layout itself is arithmetic."""
+        wanted = {self.pages[i].id for i in self.visible_indices(margin)}
+        wanted.update(self.canvases)
+        if self.active_id in self._index:
+            wanted.add(self.active_id)
+        for page_id in list(self.slots):
+            if page_id not in wanted:
+                self._release(page_id)
+                self.slots.pop(page_id).deleteLater()
+        for page_id in wanted:
+            self._ensure_slot(page_id)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -89,7 +118,7 @@ class DocumentScroll(QScrollArea):
             self.empty_logo.setGeometry(self.viewport().rect())
 
     def index(self, page_id):
-        return next((i for i,p in enumerate(self.pages) if p.id == page_id), None)
+        return self._index.get(page_id)
 
     def visible_indices(self, margin=1):
         if not self.pages:
@@ -100,8 +129,9 @@ class DocumentScroll(QScrollArea):
 
     def materialize(self, page_id):
         if page_id not in self.canvases:
+            slot = self._ensure_slot(page_id)
             canvas = self.factory(page_id)
-            canvas.setParent(self.slots[page_id])
+            canvas.setParent(slot)
             canvas.show()
             self.canvases[page_id] = canvas
         return self.canvases[page_id]
@@ -113,6 +143,7 @@ class DocumentScroll(QScrollArea):
         for page_id in list(self.canvases):
             if page_id not in keep:
                 self._release(page_id)
+        self.place_slots()
 
     def _release(self, page_id):
         canvas = self.canvases.pop(page_id, None)
@@ -130,8 +161,10 @@ class DocumentScroll(QScrollArea):
             self.verticalScrollBar().blockSignals(True)
             self.verticalScrollBar().setValue(self.positions[index]-12)
             self.verticalScrollBar().blockSignals(False)
+            self.place_slots()
 
     def _scrolled(self):
+        self.place_slots()
         indices = list(self.visible_indices(0))
         if not indices:
             return

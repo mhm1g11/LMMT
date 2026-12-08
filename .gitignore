@@ -15,3 +15,8 @@ venv/
 
 # Windows thumbnail cache
 Thumbs.db
+
+# Local Python setups (iCloud skips *.nosync folders)
+.venv
+*.nosync/
+.DS_Store

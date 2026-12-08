@@ -8,6 +8,13 @@ from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
 from lmmt.document import SourceReference
 
 
+def visible_size(page):
+    """Crop box clipped to the media box, plus the page's own /Rotate."""
+    box, media = page.cropbox, page.mediabox
+    return (min(box.right, media.right)-max(box.left, media.left),
+            min(box.top, media.top)-max(box.bottom, media.bottom), page.rotation)
+
+
 class Workspace:
     def __init__(self):
         self._temporary = TemporaryDirectory(prefix="lmmt_")
@@ -15,7 +22,12 @@ class Workspace:
         self.protected_paths = set()
         self._blank = None
 
-    def import_file(self, path):
+    def import_file(self, path, with_sizes=False):
+        """Copy/convert into the session; return (source, count[, sizes]).
+
+        with_sizes adds each page's visible (width, height, rotation), read
+        in the same pass that validates the PDF so large files parse once.
+        """
         from pypdf import PdfReader
         from lmmt.conversion.errors import UnsupportedFormatError, ConversionError
         original = Path(path).resolve(strict=True)
@@ -37,7 +49,10 @@ class Workspace:
                 count = len(reader.pages)
                 if not count:
                     raise ValueError("Document contains no pages")
+                sizes = [visible_size(page) for page in reader.pages] if with_sizes else None
             self.protected_paths.add(target)
+            if with_sizes:
+                return SourceReference(original, target), count, sizes
             return SourceReference(original, target), count
         except Exception:
             target.unlink(missing_ok=True)

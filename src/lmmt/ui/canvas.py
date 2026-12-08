@@ -308,8 +308,28 @@ class PageCanvas(QGraphicsView):
         elif event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()
             event.accept()
+        elif event.key() in self.NUDGE and self.nudge_selected(
+                *self.NUDGE[event.key()],
+                10 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1):
+            event.accept()
         else:
             super().keyPressEvent(event)
+
+    NUDGE = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0),
+             Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}
+
+    def nudge_selected(self, dx, dy, step=1):
+        """Move the selected element by step PDF points in on-screen direction."""
+        element_id = self.selected_element_id()
+        item = self.elements.get(element_id)
+        if item is None or item.is_markup or self.overlay is None:
+            return False
+        from PySide6.QtCore import QPointF
+        origin = self.overlay.mapFromScene(QPointF(0, 0))
+        delta = self.overlay.mapFromScene(QPointF(dx*step, dy*step))-origin
+        position = item.pos()+delta
+        self.changed.emit(self.page_id, element_id, dict(x=position.x(), y=-position.y()))
+        return True
 
     def mousePressEvent(self, event):
         self.activated.emit()

@@ -81,6 +81,13 @@ class ContextToolbar(QWidget):
         self.opacity.valueChanged.connect(lambda value:self.emit_change(opacity=value/100))
         self.rotation.valueChanged.connect(lambda value:self.emit_change(view_rotation=value))
         self.refresh(None)
+        self._name_controls()
+
+    def _name_controls(self):
+        """Give every tooltip-labelled control the same screen-reader name."""
+        for widget in self.findChildren(QWidget):
+            if widget.toolTip() and not widget.accessibleName() and not isinstance(widget, QLabel):
+                widget.setAccessibleName(widget.toolTip())
 
     @staticmethod
     def _group():
@@ -146,6 +153,7 @@ class ContextToolbar(QWidget):
         self.italic.toggled.connect(lambda value:self.emit_change(italic=value))
         self.align.currentIndexChanged.connect(lambda value:self.emit_change(align=self.align.itemData(value)))
         self.colour.clicked.connect(self.choose_colour)
+        self._name_controls()
 
     def emit_change(self,**changes):
         if not self.loading and self.selection_key:

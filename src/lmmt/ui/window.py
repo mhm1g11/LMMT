@@ -173,7 +173,83 @@ class MainWindow(QMainWindow):
         action.triggered.connect(self.choose_files)
         self.addAction(action)
         self.setStyleSheet(STYLE)
+        self._accessibility()
         self._update_controls()
+
+    def _accessibility(self):
+        """Screen-reader names and keyboard routes for every main area."""
+        for widget, name, description in (
+                (self.sources, "Source files", "Imported files; Delete removes the selected files"),
+                (self.thumbnails, "Pages", "Page order; arrow keys move, Delete removes, "
+                                           "Ctrl+R rotates, menu key opens page actions"),
+                (self.scroll, "Document", "Continuous page view; select an element and use "
+                                          "arrow keys to move it, Shift for larger steps"),
+                (self.zoom, "Zoom", "Zoom level or fit to page"),
+                (self.rail, "Tools", "Editing, history and output tools"),
+                (self.context, "Element properties", "Settings for the selected element or tool")):
+            widget.setAccessibleName(name)
+            widget.setAccessibleDescription(description)
+        for key, action in self.rail_actions.items():
+            button = self.rail.widgetForAction(action)
+            button.setAccessibleName(action.toolTip().split(" - ")[0].split(" (")[0])
+            button.setAccessibleDescription(action.toolTip())
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.thumbnails.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.sources.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        for text, shortcut, callback in (
+                ("Next area", "F6", lambda: self.cycle_focus(1)),
+                ("Previous area", "Shift+F6", lambda: self.cycle_focus(-1)),
+                ("Zoom in", (QKeySequence.StandardKey.ZoomIn, "Ctrl+="), lambda: self.step_zoom(1)),
+                ("Zoom out", QKeySequence.StandardKey.ZoomOut, lambda: self.step_zoom(-1)),
+                ("Fit page", "Ctrl+0", lambda: self.zoom.setCurrentIndex(0)),
+                ("Next page", "Ctrl+PgDown", lambda: self.step_page(1)),
+                ("Previous page", "Ctrl+PgUp", lambda: self.step_page(-1))):
+            keys = []
+            for value in (shortcut if isinstance(shortcut, tuple) else (shortcut,)):
+                found = (QKeySequence.keyBindings(value) if isinstance(value, QKeySequence.StandardKey)
+                         else [QKeySequence(value)])
+                keys.extend(key for key in found if key not in keys)
+            action = QAction(text, self)
+            action.setShortcuts(keys)
+            action.triggered.connect(callback)
+            self.addAction(action)
+
+    def focus_areas(self):
+        areas = [self.sources if self.sources.isVisible() else self.drop_zone,
+                 self.thumbnails, self.preview if self.preview.page_id else self.scroll,
+                 self.rail.widgetForAction(self.rail_actions["import"])]
+        return [area for area in areas if area.isVisible() and area.isEnabled()]
+
+    def cycle_focus(self, step):
+        """F6 / Shift+F6 move between files, pages, document and tools."""
+        areas = self.focus_areas()
+        if not areas:
+            return
+        focus = self.focusWidget()
+        current = next((i for i, area in enumerate(areas)
+                        if focus is not None and (focus is area or area.isAncestorOf(focus))), None)
+        if current is None and focus is not None and focus.parent() is self.rail:
+            current = len(areas)-1
+        target = areas[0 if current is None and step > 0 else
+                       (len(areas)-1 if current is None else (current+step) % len(areas))]
+        target.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.statusBar().showMessage(target.accessibleName() or "Tools")
+
+    def step_zoom(self, step):
+        index = self.zoom.currentIndex()
+        if index == 0:
+            # From Fit page, zoom in starts at 100%; zoom out at 75%.
+            index = self.zoom.findText("100%" if step > 0 else "75%")
+        else:
+            index = min(max(1, index+step), self.zoom.count()-1)
+        self.zoom.setCurrentIndex(index)
+
+    def step_page(self, step):
+        if not self.document.pages:
+            return
+        row = min(max(0, self.thumbnails.currentRow()+step), len(self.document.pages)-1)
+        self.thumbnails.setCurrentRow(row)
+        self.thumbnails.scrollToItem(self.thumbnails.item(row))
 
     def _build_icon_rail(self):
         self.rail = QToolBar("Tools", self)
@@ -283,18 +359,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Importing {self.completed + 1}/{self.total}: {Path(path).name}")
         def convert():
-            from pypdf import PdfReader
-            source, count = self.workspace.import_file(path)
-            with source.pdf_path.open("rb") as stream:
-                reader = PdfReader(stream)
-                if reader.is_encrypted:
-                    reader.decrypt("")
-                sizes = []
-                for page in reader.pages:
-                    box, media = page.cropbox, page.mediabox
-                    sizes.append((min(box.right,media.right)-max(box.left,media.left),
-                                  min(box.top,media.top)-max(box.bottom,media.bottom), page.rotation))
-            return source, count, sizes
+            return self.workspace.import_file(path, with_sizes=True)
         task = Task((path, item), convert)
         task.signals.done.connect(self._import_done, Qt.ConnectionType.QueuedConnection)
         self.import_task = task
@@ -468,8 +533,13 @@ class MainWindow(QMainWindow):
                 break
 
     def _row_for_id(self, page_id):
-        # Stable IDs resolve against the current order.
-        return next((i for i, p in enumerate(self.document.pages) if p.id == page_id), None)
+        # Stable IDs resolve against the current order; the lookup table is
+        # rebuilt only when the immutable page tuple changes.
+        pages = self.document.pages
+        if getattr(self, "_rows_pages", None) is not pages:
+            self._rows_pages = pages
+            self._rows = {p.id: i for i, p in enumerate(pages)}
+        return self._rows.get(page_id)
 
     def _start_render(self, kind, key):
         row = self._row_for_id(key[0])
@@ -570,8 +640,8 @@ class MainWindow(QMainWindow):
             event.ignore()
 
     def selected_page_ids(self):
-        return [self.thumbnails.item(i).data(Qt.ItemDataRole.UserRole)
-                for i in range(self.thumbnails.count()) if self.thumbnails.item(i).isSelected()]
+        rows = sorted(self.thumbnails.row(item) for item in self.thumbnails.selectedItems())
+        return [self.thumbnails.item(row).data(Qt.ItemDataRole.UserRole) for row in rows]
 
     def _content_key(self, page):
         return (page.source_id, page.source_page_index, page.rotation, page.annotations,
@@ -590,38 +660,61 @@ class MainWindow(QMainWindow):
         old_row = self.thumbnails.currentRow()
         state = self.view_states[id(self.document)]
         self.history.apply(document)
+        self._prune_views()
         self._sync_document(document, select_ids if select_ids is not None else state[1],
                             state[2], old_row)
 
     def _sync_document(self, document, selected, current, old_row=0):
-        old_pages = {p.id: p for p in self.document.pages}
+        old_order = self.document.pages
+        old_pages = {p.id: p for p in old_order}
+        selected = set(selected)
         self.document = document
         self.sources.blockSignals(True)
         self.thumbnails.blockSignals(True)
-        # Reuse actual items so unchanged visible thumbnails never rerender on moves.
-        old_items = {}
-        while self.thumbnails.count():
-            item = self.thumbnails.takeItem(0)
-            old_items[item.data(Qt.ItemDataRole.UserRole)] = item
-        self.thumbnail_ids.clear()
         self.thumbnail_errors = {
             p.id for p in document.pages if p.id in self.thumbnail_errors
             and p.id in old_pages and self._content_key(p) == self._content_key(old_pages[p.id])
         }
         sources = {s.id: s for s in document.sources}
-        for index, page in enumerate(document.pages):
-            item = old_items.get(page.id, QListWidgetItem())
-            old = old_pages.get(page.id)
-            if old is None or self._content_key(old) != self._content_key(page):
-                item.setIcon(self.icon_cache.get(self._content_key(page), QIcon()))
-            if not item.icon().isNull():
-                self.thumbnail_ids.add(page.id)
-            item.setText(str(index + 1))
-            item.setSizeHint(QSize(120, 166))
-            item.setData(Qt.ItemDataRole.UserRole, page.id)
-            item.setToolTip(f"{sources[page.source_id].original_path.name} | Page {page.source_page_index + 1}")
-            self.thumbnails.addItem(item)
-            item.setSelected(page.id in selected)
+        same_order = (self.thumbnails.count() == len(document.pages) and all(
+            old.id == new.id for old, new in zip(old_order, document.pages)))
+        if same_order:
+            # Rotation and annotation edits keep the order: update rows in place
+            # instead of rebuilding a list that may hold thousands of pages.
+            for index, page in enumerate(document.pages):
+                old = old_pages[page.id]
+                if old is page:
+                    continue
+                item = self.thumbnails.item(index)
+                if self._content_key(old) != self._content_key(page):
+                    item.setIcon(self.icon_cache.get(self._content_key(page), QIcon()))
+                    self.thumbnail_ids.discard(page.id)
+                    if not item.icon().isNull():
+                        self.thumbnail_ids.add(page.id)
+                self._describe_item(item, index, page, sources, len(document.pages))
+            for index in range(self.thumbnails.count()):
+                item = self.thumbnails.item(index)
+                if item.isSelected() != (item.data(Qt.ItemDataRole.UserRole) in selected):
+                    item.setSelected(not item.isSelected())
+        else:
+            # Reuse actual items so unchanged visible thumbnails never rerender on moves.
+            old_items = {}
+            while self.thumbnails.count():
+                item = self.thumbnails.takeItem(self.thumbnails.count()-1)
+                old_items[item.data(Qt.ItemDataRole.UserRole)] = item
+            self.thumbnail_ids.clear()
+            for index, page in enumerate(document.pages):
+                item = old_items.get(page.id, QListWidgetItem())
+                old = old_pages.get(page.id)
+                if old is None or self._content_key(old) != self._content_key(page):
+                    item.setIcon(self.icon_cache.get(self._content_key(page), QIcon()))
+                if not item.icon().isNull():
+                    self.thumbnail_ids.add(page.id)
+                item.setSizeHint(QSize(120, 166))
+                item.setData(Qt.ItemDataRole.UserRole, page.id)
+                self._describe_item(item, index, page, sources, len(document.pages))
+                self.thumbnails.addItem(item)
+                item.setSelected(page.id in selected)
         old_sources = {}
         pending = []
         while self.sources.count():
@@ -656,6 +749,18 @@ class MainWindow(QMainWindow):
         self._request_preview()
         self._update_controls()
 
+    @staticmethod
+    def _describe_item(item, index, page, sources, total):
+        source = sources[page.source_id]
+        item.setText(str(index + 1))
+        item.setToolTip(f"{source.original_path.name} | Page {page.source_page_index + 1}")
+        rotation = f", rotated {page.rotation} degrees" if page.rotation else ""
+        notes = len(page.annotations)
+        edits = f", {notes} edit{'s' if notes != 1 else ''}" if notes else ""
+        item.setData(Qt.ItemDataRole.AccessibleTextRole,
+                     f"Page {index + 1} of {total}: {source.original_path.name}, "
+                     f"page {page.source_page_index + 1}{rotation}{edits}")
+
     def undo(self):
         if self.preview.cancel_gesture():
             return
@@ -664,6 +769,12 @@ class MainWindow(QMainWindow):
     def redo(self):
         self.preview.cancel_gesture()
         self._restore_history(True)
+
+    def _prune_views(self):
+        """Drop view state for snapshots the bounded history has released."""
+        live = {id(snapshot) for snapshot in self.history.snapshots()}
+        for key in [key for key in self.view_states if key not in live]:
+            del self.view_states[key]
 
     def _restore_history(self, redo):
         self._remember_view()
