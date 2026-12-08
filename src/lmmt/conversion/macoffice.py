@@ -1,4 +1,4 @@
-"""Word and Excel for Mac, driven with AppleScript.
+"""Word, Excel and PowerPoint for Mac, driven with AppleScript.
 
 Office for Mac is sandboxed and asks for access to folders it has not been given,
 so a uniquely named copy of the input is converted in one fixed LMPT! folder (one
@@ -16,6 +16,7 @@ STAGING_ROOT = Path.home() / "Library" / "Application Support" / "LMPT" / "offic
 APPS = {
     "Microsoft Word": (".doc", ".docx", ".rtf", ".odt"),
     "Microsoft Excel": (".xls", ".xlsx", ".ods"),
+    "Microsoft PowerPoint": (".ppt", ".pptx", ".odp"),
 }
 MACRO_EXTENSIONS = (".docm", ".xlsm", ".xlsb", ".pptm")
 
@@ -24,6 +25,8 @@ on run argv
     set sourcePath to item 1 of argv
     set targetPath to item 2 of argv
     set itemName to item 3 of argv
+    set sourceFile to POSIX file sourcePath
+    set targetFile to POSIX file targetPath
     set wasRunning to application "{app}" is running
     with timeout of 280 seconds
         tell application "{app}"
@@ -53,6 +56,17 @@ SCRIPTS = {
                 set theBook to workbook itemName
                 save workbook as theBook filename targetPath file format PDF file format
                 close theBook saving no"""),
+    # PowerPoint may return from "open" before the presentation exists.
+    "Microsoft PowerPoint": _SCRIPT.format(app="Microsoft PowerPoint", kind="presentation",
+                                           convert="""\
+                open sourceFile
+                repeat 120 times
+                    if exists presentation itemName then exit repeat
+                    delay 0.5
+                end repeat
+                set theSlides to presentation itemName
+                save theSlides in targetFile as save as PDF
+                close theSlides saving no"""),
 }
 
 
@@ -75,8 +89,7 @@ def missing_message(extension):
     for name, extensions in APPS.items():
         if extension in extensions:
             return f"Converting this file needs {name} or {free}."
-    return (f"Converting presentations on a Mac needs {free}. PowerPoint for Mac is not "
-            "supported yet; you can also export the slides to PDF in PowerPoint.")
+    return f"Converting this file needs {free}."
 
 
 def convert(source, target_pdf, app):

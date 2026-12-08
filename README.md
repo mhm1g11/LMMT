@@ -62,7 +62,7 @@ python -m pip install -e ".[office]"
 python -m lmmt
 ```
 
-Converting Office documents requires Microsoft Office or LibreOffice. On a Mac, Office covers Word and Excel files; presentations need LibreOffice. PDFs and images need neither. The internal Python package keeps the original `lmmt` name.
+Converting Office documents requires Microsoft Office or LibreOffice. PDFs and images need neither. The internal Python package keeps the original `lmmt` name.
 
 ## Build and test
 

@@ -43,21 +43,26 @@ class MacOfficeTests(unittest.TestCase):
         self.assertEqual(list(self.staging.iterdir()), [])
         self.assertFalse(self.target.exists())
 
-    def test_macro_files_and_slides_are_not_sent_to_office(self):
+    def test_only_installed_apps_get_files_and_never_macro_files(self):
         (self.root / "Microsoft Word.app").mkdir()
         (self.root / "Microsoft Excel.app").mkdir()
         with patch.object(macoffice, "APPLICATIONS", (self.root,)):
+            self.assertIsNone(macoffice.office_app_for(".pptx"))
+        (self.root / "Microsoft PowerPoint.app").mkdir()
+        with patch.object(macoffice, "APPLICATIONS", (self.root,)):
             self.assertEqual(macoffice.office_app_for(".DOCX"), "Microsoft Word")
             self.assertEqual(macoffice.office_app_for(".xlsx"), "Microsoft Excel")
-            for extension in macoffice.MACRO_EXTENSIONS + (".pptx",):
+            self.assertEqual(macoffice.office_app_for(".pptx"), "Microsoft PowerPoint")
+            for extension in macoffice.MACRO_EXTENSIONS:
                 self.assertIsNone(macoffice.office_app_for(extension))
 
     def test_mac_without_a_converter_says_what_to_install(self):
         slides = self.root / "talk.pptx"
         slides.write_bytes(b"slides")
         with patch.object(sys, "platform", "darwin"), patch.object(legacy.os, "name", "posix"), \
+                patch.object(macoffice, "APPLICATIONS", (self.root,)), \
                 patch.object(legacy, "find_libreoffice", return_value=None):
-            with self.assertRaisesRegex(RuntimeError, "presentations on a Mac needs LibreOffice"):
+            with self.assertRaisesRegex(RuntimeError, "needs Microsoft PowerPoint or LibreOffice"):
                 legacy.convert_to_pdf(slides, self.target)
 
 
