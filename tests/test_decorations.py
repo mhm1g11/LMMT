@@ -13,6 +13,18 @@ from pypdf.generic import RectangleObject
 from lmmt.document import Document, SourceReference, PageNumbers, Watermark
 
 
+def application():
+    """Qt application with Arial registered: offscreen Qt on Windows has no fonts."""
+    from PySide6.QtGui import QFontDatabase
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    for name in ("arial.ttf", "arialbd.ttf"):
+        font = Path("C:/Windows/Fonts") / name
+        if font.exists():
+            QFontDatabase.addApplicationFont(str(font))
+    return app
+
+
 class ModelTests(unittest.TestCase):
     def setUp(self):
         self.doc = Document().add_source(SourceReference("a.pdf", "a.pdf"), 3)
@@ -48,8 +60,7 @@ class ModelTests(unittest.TestCase):
 class ExportTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from PySide6.QtWidgets import QApplication
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = application()
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -108,14 +119,14 @@ class ExportTests(unittest.TestCase):
         extract = self.root / "extract.pdf"
         export_pdf(replace(self.doc, page_numbers=PageNumbers("Page {page} of {total}")),
                    extract, [doc.pages[2].id])
-        self.assertIn("Page 1 of 1", PdfReader(extract).pages[0].extract_text())
+        # Extractors report word gaps as spaces or tabs depending on the platform.
+        self.assertIn("Page 1 of 1", " ".join(PdfReader(extract).pages[0].extract_text().split()))
 
 
 class WindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from PySide6.QtWidgets import QApplication
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = application()
 
     def wait(self, condition):
         deadline = time.monotonic()+15
