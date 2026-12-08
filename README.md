@@ -29,6 +29,8 @@ Version 2.0 expands that idea into a visual PDF workspace. The new name, **Let M
 | Highlight | Highlight selectable PDF text, or mark rectangular areas on scanned pages. |
 | Draw | Add freehand strokes with adjustable colour, opacity and width. |
 | Undo and redo | Reverse or restore changes. |
+| Page numbers and watermark | Number every page or stamp text such as DRAFT across it. |
+| Open with | Open PDFs and images from Finder or Explorer. |
 | Print | Print the assembled document with its edits and annotations. |
 | Save PDF | Export to a new PDF without rasterising pages. |
 | Compress PDF | Choose one of four presets and review the size reduction before saving. |

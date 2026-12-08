@@ -20,7 +20,7 @@ def export_pdf(document, destination, page_ids=None, protected_paths=()):
             writer = PdfWriter()
             stack.callback(writer.close)
             readers = {}
-            for page in pages:
+            for number, page in enumerate(pages):
                 if page.source_id not in readers:
                     stream = stack.enter_context(sources[page.source_id].pdf_path.open("rb"))
                     reader = PdfReader(stream)
@@ -45,6 +45,12 @@ def export_pdf(document, destination, page_ids=None, protected_paths=()):
                         add_markup(writer, output, markup)
                 if page.rotation:
                     output.rotate(page.rotation)
+                # Numbering follows the written file, including extracted subsets.
+                decorations = document.decorations(number, len(pages))
+                if decorations:
+                    writer.pdf_header = max(writer.pdf_header, "%PDF-1.4")
+                    from lmmt.export.overlay import embed_decorations
+                    embed_decorations(output, decorations)
             with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",
                                     delete=False) as handle:
                 temporary = Path(handle.name)

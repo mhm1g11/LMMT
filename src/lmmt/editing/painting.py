@@ -1,5 +1,6 @@
 """One Qt text/image painter shared by the interactive overlay and vector export."""
 import base64
+import math
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont, QColor, QImage, QTextDocument, QTextOption, QPainterPath, QPainter, QPen
 
@@ -76,3 +77,53 @@ def paint_order(annotations):
     """Native PDF annotations render above page content, including inserted overlays."""
     return tuple(a for a in annotations if a.kind not in ("highlight","ink")) + tuple(
         a for a in annotations if a.kind in ("highlight","ink"))
+
+
+def paint_decorations(painter, width, height, decorations):
+    """Paint a watermark and page number in visible-page points (top-left origin).
+
+    Shared by the preview, thumbnails and vector export so all three agree.
+    """
+    if not decorations:
+        return
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QFontMetricsF
+    label, numbers, watermark = decorations
+
+    def outline(text, size, bold=False):
+        # Lay out at 64x and scale down for sizes independent of device DPI.
+        font = QFont()
+        font.setFamilies(["Helvetica", "Arial"])
+        font.setBold(bold)
+        font.setPixelSize(round(size*64))
+        font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+        return font, QFontMetricsF(font).horizontalAdvance(text)/64
+
+    def draw(text, font, x, y, color):
+        painter.save()
+        painter.translate(x, y)
+        painter.scale(1/64, 1/64)
+        painter.setFont(font)
+        painter.setPen(QColor(color))
+        painter.drawText(QPointF(0, 0), text)
+        painter.restore()
+
+    if watermark is not None:
+        angle = math.degrees(math.atan2(height, width)) if watermark.diagonal else 0
+        span = math.hypot(width, height)*.7 if watermark.diagonal else width*.8
+        _, unit = outline(watermark.text, 100, True)
+        size = min(100*span/max(unit, 1), min(width, height)*.25)
+        font, advance = outline(watermark.text, size, True)
+        painter.save()
+        painter.setOpacity(painter.opacity()*watermark.opacity)
+        painter.translate(width/2, height/2)
+        painter.rotate(-angle)
+        draw(watermark.text, font, -advance/2, size*.35, watermark.color)
+        painter.restore()
+    if label is not None:
+        font, advance = outline(label, numbers.size)
+        margin = min(28, width*.08, height*.08)
+        vertical, horizontal = numbers.position.split("-")
+        x = {"left": margin, "center": (width-advance)/2, "right": width-margin-advance}[horizontal]
+        y = margin+numbers.size*.8 if vertical == "top" else height-margin
+        draw(label, font, x, y, "#000000")

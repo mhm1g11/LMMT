@@ -43,6 +43,22 @@ content without re-rendering it. Source files cannot be overwritten. Document-le
 outlines, existing digital signatures and interactive forms are not guaranteed to
 survive export.
 
+## Page numbers and watermark
+
+The # button applies page numbers and/or a text watermark to every page. Choose the
+number style, position, starting number and size, and optionally leave the first page
+unnumbered. Numbers follow the current page order; an extract is numbered as its own
+file. Both appear in the preview and thumbnails, are included when saving, printing
+and compressing, can be undone, and are untick-to-remove.
+
+## Open files from the system
+
+PDFs and images can be opened with LMPT! from Finder (Open With) or Explorer (Open
+with), by dropping them on the application icon, or as command-line arguments
+(`python -m lmmt report.pdf`). LMPT! never makes itself the default viewer. On macOS
+opened files are added to the running window; on Windows each launch opens a new
+window.
+
 ## Edit
 
 See [editing tools](editing.md) for text, images, signatures, highlighting and

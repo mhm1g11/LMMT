@@ -83,6 +83,6 @@ temporary keychain before the build step. This is not set up yet.
 
 ## Known limitations
 
-- Double-clicking a PDF in Finder or dropping it on the Dock icon does not open it
-  yet; import from inside the app (drag and drop onto the window works).
+- LMPT! is offered under Finder's Open With for PDFs and images but does not make
+  itself the default; use Get Info > Open with > Change All for that.
 - No Intel or universal build in CI.

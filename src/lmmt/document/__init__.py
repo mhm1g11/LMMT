@@ -55,11 +55,57 @@ class Page:
             raise ValueError("Duplicate annotation IDs")
 
 
+NUMBER_FORMATS = ("{page}", "{page} of {total}", "Page {page}", "Page {page} of {total}")
+NUMBER_POSITIONS = ("bottom-center", "bottom-right", "bottom-left",
+                    "top-center", "top-right", "top-left")
+
+
+@dataclass(frozen=True)
+class PageNumbers:
+    """Numbers follow the exported page order, so they survive reordering."""
+    format: str = "{page}"
+    position: str = "bottom-center"
+    start: int = 1
+    skip_first: bool = False
+    size: float = 11
+
+    def __post_init__(self):
+        if self.format not in NUMBER_FORMATS or self.position not in NUMBER_POSITIONS:
+            raise ValueError("Unknown page-number format or position")
+        if type(self.start) is not int or not 0 <= self.start <= 999999:
+            raise ValueError("Starting number must be 0..999999")
+        if type(self.skip_first) is not bool:
+            raise ValueError("skip_first must be a boolean")
+        if type(self.size) not in (int, float) or not 4 <= self.size <= 72:
+            raise ValueError("Page-number size must be 4..72")
+
+
+@dataclass(frozen=True)
+class Watermark:
+    text: str
+    color: str = "#808080"
+    opacity: float = .25
+    diagonal: bool = True
+
+    def __post_init__(self):
+        if not isinstance(self.text, str) or not self.text.strip() or len(self.text) > 100:
+            raise ValueError("Watermark text must have 1..100 characters")
+        if not (isinstance(self.color, str) and len(self.color) == 7 and self.color[0] == "#"
+                and all(c in "0123456789abcdefABCDEF" for c in self.color[1:])):
+            raise ValueError("Invalid watermark colour")
+        if type(self.opacity) not in (int, float) or not 0 < self.opacity <= 1:
+            raise ValueError("Watermark opacity must be above zero and at most one")
+        if type(self.diagonal) is not bool:
+            raise ValueError("diagonal must be a boolean")
+
+
 @dataclass(frozen=True)
 class Document:
     sources: tuple[SourceReference, ...] = ()
     pages: tuple[Page, ...] = ()
     id: str = field(default_factory=new_id)
+    page_numbers: PageNumbers | None = None
+    watermark: Watermark | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "sources", tuple(self.sources))
@@ -98,6 +144,22 @@ class Document:
                 return self.replace_page(replace(page, rotation=page.rotation + degrees))
         raise KeyError(page_id)
 
+    def number_label(self, index, total):
+        """Page-number text for output position index of total, or None."""
+        numbers = self.page_numbers
+        if numbers is None or (numbers.skip_first and index == 0):
+            return None
+        skipped = 1 if numbers.skip_first else 0
+        return numbers.format.format(page=numbers.start+index-skipped,
+                                     total=numbers.start+total-1-skipped)
+
+    def decorations(self, index, total):
+        """(page-number label, PageNumbers, Watermark) for one output page, or ()."""
+        label = self.number_label(index, total)
+        if label is None and self.watermark is None:
+            return ()
+        return (label, self.page_numbers if label is not None else None, self.watermark)
+
     def to_dict(self):
         data = asdict(self)
         data["sources"] = [dict(id=s.id, original_path=str(s.original_path),
@@ -108,7 +170,10 @@ class Document:
     def from_dict(cls, data):
         if data.get("schema_version") != 1:
             raise ValueError("Unsupported document schema")
+        numbers, watermark = data.get("page_numbers"), data.get("watermark")
         return cls(id=data["id"],
+                   page_numbers=PageNumbers(**numbers) if numbers else None,
+                   watermark=Watermark(**watermark) if watermark else None,
                    sources=tuple(SourceReference(**s) for s in data["sources"]),
                    pages=tuple(Page(**{**p, "annotations": tuple(Annotation(**a)
                                for a in p["annotations"])}) for p in data["pages"]))

@@ -47,6 +47,7 @@ class MainWindow(QMainWindow):
         self.history = History(self.document)
         self.view_states = {}
         self.icon_cache = OrderedDict()
+        self.page_decorations = {}
         self.signature_store = SignatureStore()
         self.pending_asset = None
         self.edit_mode = "select"
@@ -277,6 +278,7 @@ class MainWindow(QMainWindow):
             ("signature", "signature", "Add signature", lambda: self.set_edit_mode("signature")),
             ("highlight", "highlighter", "Highlight - drag over PDF text or choose Rectangle (Esc to select)", lambda: self.set_edit_mode("highlight")),
             ("draw", "pencil", "Free draw - drag to draw (Esc to select)", lambda: self.set_edit_mode("draw")),
+            ("stamp", "hash", "Page numbers and watermark - applies to all pages", self.edit_decorations),
             None,
             ("undo", "undo-2", "Undo (Ctrl+Z)", self.undo),
             ("redo", "redo-2", "Redo (Ctrl+Shift+Z)", self.redo),
@@ -326,6 +328,7 @@ class MainWindow(QMainWindow):
         self.drop_zone.setMaximumHeight(16777215 if empty else 110)
         self.rail_actions["undo"].setEnabled(self.history.can_undo)
         self.rail_actions["redo"].setEnabled(self.history.can_redo)
+        self.rail_actions["stamp"].setEnabled(bool(self.document.pages))
         for key in ("save", "print", "compress"):
             self.rail_actions[key].setEnabled(bool(self.document.pages) and self.export_task is None)
         ready = bool(self.preview.geometry and self.preview.page_id
@@ -469,6 +472,7 @@ class MainWindow(QMainWindow):
         self.preview.mode = self.edit_mode
         if self.preview_key == self.wanted_preview:
             self.preview.refresh_elements(page)
+            self.preview.set_decorations(self.page_decorations.get(page.id, ()))
         if self.edit_mode in ("highlight", "draw"):
             self._markup_cursor()
 
@@ -511,6 +515,7 @@ class MainWindow(QMainWindow):
                 self._start_render("preview", key)
                 return
             self.scroll.canvases[page.id].refresh_elements(page)
+            self.scroll.canvases[page.id].set_decorations(self.page_decorations.get(page.id, ()))
             self.scroll.canvases[page.id].mode = self.edit_mode
         visible = list(self._visible_rows())
         keep = {self.document.pages[r].id for r in visible}
@@ -529,7 +534,8 @@ class MainWindow(QMainWindow):
                     self.thumbnail_ids.add(page_id)
                     continue
                 self._start_render("thumbnail", (page_id, "", (120, 156), self.document.pages[row].rotation,
-                                                  self.document.pages[row].annotations, self.devicePixelRatioF()))
+                                                  self.document.pages[row].annotations, self.devicePixelRatioF(),
+                                                  self.page_decorations.get(page_id, ())))
                 break
 
     def _row_for_id(self, page_id):
@@ -548,6 +554,7 @@ class MainWindow(QMainWindow):
         page = self.document.pages[row]
         source = next(s for s in self.document.sources if s.id == page.source_id)
         dpr = key[4] if kind == "preview" else (key[5] if len(key) > 5 else self.devicePixelRatioF())
+        decorations = self.page_decorations.get(page.id, ())
         def render():
             if key[2] is None:
                 # Read PDF dimensions in the same serialized rendering worker.
@@ -562,9 +569,9 @@ class MainWindow(QMainWindow):
                 geometry = page_geometry(source.pdf_path, page.source_page_index, page.rotation)
                 result = QImage(image.tobytes(), image.width, image.height,
                                 image.width * 3, QImage.Format.Format_RGB888).copy()
-                if kind == "thumbnail" and page.annotations:
+                if kind == "thumbnail" and (page.annotations or decorations):
                     from lmmt.editing.composite import composite_image
-                    result = composite_image(result, geometry, page.annotations)
+                    result = composite_image(result, geometry, page.annotations, decorations)
                 result.setDevicePixelRatio(dpr)
                 if kind == "preview":
                     from lmmt.rendering.pdfium import source_text
@@ -589,6 +596,8 @@ class MainWindow(QMainWindow):
         if kind == "thumbnail" and len(key) > 4 and self.document.pages[row].annotations != key[4]:
             return
         if kind == "thumbnail" and len(key) > 5 and key[5] != self.devicePixelRatioF():
+            return
+        if kind == "thumbnail" and len(key) > 6 and key[6] != self.page_decorations.get(key[0], ()):
             return
         if kind == "preview":
             canvas = self.scroll.canvases.get(key[0])
@@ -643,9 +652,11 @@ class MainWindow(QMainWindow):
         rows = sorted(self.thumbnails.row(item) for item in self.thumbnails.selectedItems())
         return [self.thumbnails.item(row).data(Qt.ItemDataRole.UserRole) for row in rows]
 
-    def _content_key(self, page):
+    def _content_key(self, page, decorations=None):
+        if decorations is None:
+            decorations = self.page_decorations
         return (page.source_id, page.source_page_index, page.rotation, page.annotations,
-                self.devicePixelRatioF())
+                self.devicePixelRatioF(), decorations.get(page.id, ()))
 
     def _remember_view(self):
         item = self.thumbnails.currentItem()
@@ -669,11 +680,16 @@ class MainWindow(QMainWindow):
         old_pages = {p.id: p for p in old_order}
         selected = set(selected)
         self.document = document
+        old_decorations = self.page_decorations
+        total = len(document.pages)
+        self.page_decorations = {} if document.page_numbers is None and document.watermark is None else {
+            page.id: document.decorations(index, total) for index, page in enumerate(document.pages)}
         self.sources.blockSignals(True)
         self.thumbnails.blockSignals(True)
         self.thumbnail_errors = {
             p.id for p in document.pages if p.id in self.thumbnail_errors
-            and p.id in old_pages and self._content_key(p) == self._content_key(old_pages[p.id])
+            and p.id in old_pages
+            and self._content_key(p) == self._content_key(old_pages[p.id], old_decorations)
         }
         sources = {s.id: s for s in document.sources}
         same_order = (self.thumbnails.count() == len(document.pages) and all(
@@ -683,10 +699,10 @@ class MainWindow(QMainWindow):
             # instead of rebuilding a list that may hold thousands of pages.
             for index, page in enumerate(document.pages):
                 old = old_pages[page.id]
-                if old is page:
+                if old is page and old_decorations.get(page.id) == self.page_decorations.get(page.id):
                     continue
                 item = self.thumbnails.item(index)
-                if self._content_key(old) != self._content_key(page):
+                if self._content_key(old, old_decorations) != self._content_key(page):
                     item.setIcon(self.icon_cache.get(self._content_key(page), QIcon()))
                     self.thumbnail_ids.discard(page.id)
                     if not item.icon().isNull():
@@ -706,7 +722,7 @@ class MainWindow(QMainWindow):
             for index, page in enumerate(document.pages):
                 item = old_items.get(page.id, QListWidgetItem())
                 old = old_pages.get(page.id)
-                if old is None or self._content_key(old) != self._content_key(page):
+                if old is None or self._content_key(old, old_decorations) != self._content_key(page):
                     item.setIcon(self.icon_cache.get(self._content_key(page), QIcon()))
                 if not item.icon().isNull():
                     self.thumbnail_ids.add(page.id)
@@ -1173,6 +1189,17 @@ class MainWindow(QMainWindow):
         if row is not None and element_id in {a.id for a in self.document.pages[row].annotations}:
             self.apply_document(delete_element(self.document, page_id, element_id))
 
+
+    def edit_decorations(self):
+        if not self.document.pages or self.closing:
+            return
+        from dataclasses import replace
+        from lmmt.ui.decorations import DecorationDialog
+        self.set_edit_mode("select")
+        dialog = DecorationDialog(self.document.page_numbers, self.document.watermark, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and not self.closing:
+            numbers, watermark = dialog.values()
+            self.apply_document(replace(self.document, page_numbers=numbers, watermark=watermark))
 
     def _markup_cursor(self):
         self.preview.viewport().setCursor(

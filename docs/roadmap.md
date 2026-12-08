@@ -33,6 +33,9 @@ Implemented on v2-development:
     pages near the viewport, in-place edits for thousands of pages, single-pass import,
     screen-reader names, F6 area cycling, zoom/page shortcuts and arrow-key nudging.
 
+12. Open files from Finder/Explorer and the command line; document-wide page numbers
+    and watermark with preview, undo and vector export.
+
 Outstanding (not implemented):
 
 - PowerPoint import verification, and macro disabling to match Word/Excel.
@@ -45,7 +48,7 @@ Outstanding (not implemented):
 - OCR and advanced text-layout selection, editing imported native annotations.
 - Page cropping, password protection and a published 2.0 release.
 - macOS: Developer ID signing and notarization (needs an Apple Developer account),
-  opening PDFs from Finder, and Intel or universal builds. The Apple silicon
+  and Intel or universal builds. The Apple silicon
   `LMPT!.app` and `.dmg` are built in CI; see [macOS](macos.md).
 
 Redaction is not implemented. Retire duplicated legacy conversion only after
