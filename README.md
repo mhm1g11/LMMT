@@ -99,6 +99,7 @@ Original documents are never modified. Edits live in a working copy and are writ
 - [Refinements and diagnostics](docs/usability.md) and [startup benchmarks](docs/startup-benchmarks.md)
 - [Architecture](docs/architecture.md), [branding and packaging](docs/branding.md) and [roadmap](docs/roadmap.md)
 - [macOS app](docs/macos.md): building `LMPT!.app`, opening unsigned builds, signing and notarization
+- [Manual testing checklist](docs/testing-2.0.md)
 
 ## Feedback
 
