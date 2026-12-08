@@ -18,6 +18,7 @@
 #define AppShortName "LMPT!"
 #define AppExe "LMPT!.exe"
 #define AppUserModelID "LMPT.DocumentWorkspace.2"
+#define ProgID "LMPT.Document"
 
 [Setup]
 ; Never change AppId: Windows uses it to recognise upgrades and the uninstaller.
@@ -42,6 +43,7 @@ UninstallDisplayName={#AppName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+ChangesAssociations=yes
 CloseApplications=yes
 
 [Tasks]
@@ -57,6 +59,18 @@ Source: "..\..\dist\LMPT\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdi
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelID}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelID}"; Tasks: desktopicon
+
+[Registry]
+; Offer LMPT! under "Open with" and in Default apps without taking over any
+; existing default. HKA is per user, or per machine for an all-users install.
+Root: HKA; Subkey: "Software\Classes\{#ProgID}"; ValueType: string; ValueData: "PDF document"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\{#ProgID}\DefaultIcon"; ValueType: string; ValueData: "{app}\{#AppExe},0"
+Root: HKA; Subkey: "Software\Classes\{#ProgID}\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "{#ProgID}"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\LMPT\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\LMPT\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Organise, edit and compress PDFs"
+Root: HKA; Subkey: "Software\LMPT\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "{#ProgID}"
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "LMPT"; ValueData: "Software\LMPT\Capabilities"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppShortName}}"; Flags: nowait postinstall skipifsilent

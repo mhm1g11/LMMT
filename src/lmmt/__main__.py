@@ -13,7 +13,13 @@ def main():
     from lmmt.ui.window import MainWindow
     from lmmt.ui.chrome import ui_font
     ui_loaded = perf_counter()
+    # Read arguments before Qt consumes its own options, and listen for macOS
+    # open events before anything can process them.
+    arguments = list(sys.argv)
     app = QApplication(sys.argv)
+    from lmmt.ui.opening import FileOpener,files_from_arguments
+    opener = FileOpener(app)
+    opener.add(files_from_arguments(arguments))
     configure_application(app)
     app.setStyle("Fusion")
     app.setFont(ui_font())
@@ -22,6 +28,7 @@ def main():
         from lmmt.diagnostics import attach_diagnostics
         attach_diagnostics(app,window,sys.argv,dict(entry=ENTRY_TIME,qt_loaded=qt_loaded,ui_loaded=ui_loaded))
     window.show()
+    opener.attach(window)
     return app.exec()
 
 

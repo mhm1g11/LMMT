@@ -45,5 +45,13 @@ app = BUNDLE(
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "Let Me PDF This! (LMPT!)",
         "LSApplicationCategoryType": "public.app-category.productivity",
+        # Offered under "Open With"; "Alternate" never takes over the default viewer.
+        "CFBundleDocumentTypes": [
+            {"CFBundleTypeName": "PDF document", "CFBundleTypeRole": "Editor",
+             "LSHandlerRank": "Alternate", "LSItemContentTypes": ["com.adobe.pdf"]},
+            {"CFBundleTypeName": "Image", "CFBundleTypeRole": "Editor",
+             "LSHandlerRank": "Alternate",
+             "LSItemContentTypes": ["public.jpeg", "public.png", "public.tiff", "com.microsoft.bmp"]},
+        ],
     },
 )
