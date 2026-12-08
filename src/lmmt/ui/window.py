@@ -88,8 +88,8 @@ class MainWindow(QMainWindow):
 
     def _build(self):
         self.setFont(ui_font())
-        # Tall enough for every tool-rail button without an overflow menu.
-        self.setMinimumSize(780, 580)
+        # Tall enough for the menu bar and every tool-rail button without overflow.
+        self.setMinimumSize(780, 610)
         self._context_state = None
         self._last_dpr = self.devicePixelRatioF()
         self.splitter = QSplitter()
@@ -178,8 +178,39 @@ class MainWindow(QMainWindow):
         action.triggered.connect(self.choose_files)
         self.addAction(action)
         self.setStyleSheet(STYLE)
+        self._menus()
         self._accessibility()
         self._update_controls()
+
+    def _menus(self):
+        """Native menu bar; macOS moves About into the application menu itself."""
+        menu = self.menuBar().addMenu("&Help")
+        self.about_action = QAction(f"About {APP_NAME}", self)
+        self.about_action.setMenuRole(QAction.MenuRole.AboutRole)
+        self.about_action.triggered.connect(lambda: self.show_about())
+        menu.addAction(self.about_action)
+        self.update_action = QAction("Check for updates...", self)
+        self.update_action.setMenuRole(QAction.MenuRole.NoRole)
+        self.update_action.triggered.connect(lambda: self.show_about(check=True))
+        menu.addAction(self.update_action)
+
+    def show_about(self, check=False):
+        from lmmt.ui.about import AboutDialog
+        dialog = AboutDialog(self)
+        if check:
+            dialog.check()
+        dialog.exec()
+        dialog.deleteLater()
+
+    def check_for_updates_quietly(self):
+        """Startup check: speak only when there is a newer release."""
+        from lmmt.ui.updates import UpdateChecker, offer_download, check_at_start
+        if self.closing or not check_at_start():
+            return
+        self.update_checker = UpdateChecker(self)
+        self.update_checker.finished.connect(
+            lambda release, error: release and not self.closing and offer_download(self, release))
+        self.update_checker.check()
 
     def _accessibility(self):
         """Screen-reader names and keyboard routes for every main area."""
