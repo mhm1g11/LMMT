@@ -30,6 +30,7 @@ Version 2.0 expands that idea into a visual PDF workspace. The new name, **Let M
 | Draw | Add freehand strokes with adjustable colour, opacity and width. |
 | Undo and redo | Reverse or restore changes. |
 | Page numbers and watermark | Number every page or stamp text such as DRAFT across it. |
+| Passwords | Open protected PDFs and save AES-256 protected copies. |
 | Open with | Open PDFs and images from Finder or Explorer. |
 | Print | Print the assembled document with its edits and annotations. |
 | Save PDF | Export to a new PDF without rasterising pages. |
@@ -39,7 +40,7 @@ Signature insertion is for visual signing. It is not a cryptographic digital sig
 
 ### Not yet available
 
-OCR, redaction, page cropping, password protection, editing existing PDF text, and saving and reopening a working project. See the [roadmap](docs/roadmap.md).
+OCR, redaction, page cropping, editing existing PDF text, and saving and reopening a working project. See the [roadmap](docs/roadmap.md).
 
 ## One workspace
 
@@ -87,6 +88,7 @@ Original documents are never modified. Edits live in a working copy and are writ
 | pypdf | PDF manipulation and export |
 | pypdfium2 | PDF rendering and text extraction |
 | Pillow | Image processing |
+| cryptography | AES encryption for protected PDFs |
 | Lucide | Interface icons |
 | PyInstaller | Standalone Windows executable and macOS app |
 

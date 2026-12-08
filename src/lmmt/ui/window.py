@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QListWidgetItem, QPushButton, QSplitter, QLabel, QScrollArea,
     QFileDialog, QProgressBar, QComboBox, QMenu, QMessageBox, QToolBar, QDialog, QAbstractItemView,
+    QInputDialog, QLineEdit,
 )
 from lmmt.branding import WINDOW_TITLE, APP_NAME, app_icon
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
@@ -66,6 +67,8 @@ class MainWindow(QMainWindow):
         self.render_pool.setMaxThreadCount(1)
         self.pending = deque()
         self.import_task = None
+        self.retry_passwords = {}
+        self.asking_password = False
         self.render_task = None
         self.closing = False
         self.cleaned = False
@@ -85,7 +88,8 @@ class MainWindow(QMainWindow):
 
     def _build(self):
         self.setFont(ui_font())
-        self.setMinimumSize(780, 500)
+        # Tall enough for every tool-rail button without an overflow menu.
+        self.setMinimumSize(780, 580)
         self._context_state = None
         self._last_dpr = self.devicePixelRatioF()
         self.splitter = QSplitter()
@@ -286,6 +290,7 @@ class MainWindow(QMainWindow):
             ("print", "printer", "Print (Ctrl+P)", self.print_pdf),
             ("save", "save", "Save PDF (Ctrl+S)", lambda: self.save_pdf(False)),
             ("compress", "file-archive", "Save compressed PDF", self.compress_pdf),
+            ("protect", "lock", "Save password-protected PDF", self.save_protected_pdf),
         ]
         for definition in definitions:
             if definition is None:
@@ -329,7 +334,7 @@ class MainWindow(QMainWindow):
         self.rail_actions["undo"].setEnabled(self.history.can_undo)
         self.rail_actions["redo"].setEnabled(self.history.can_redo)
         self.rail_actions["stamp"].setEnabled(bool(self.document.pages))
-        for key in ("save", "print", "compress"):
+        for key in ("save", "print", "compress", "protect"):
             self.rail_actions[key].setEnabled(bool(self.document.pages) and self.export_task is None)
         ready = bool(self.preview.geometry and self.preview.page_id
                      and self.preview_key == self.wanted_preview)
@@ -354,15 +359,20 @@ class MainWindow(QMainWindow):
         self._start_import()
 
     def _start_import(self):
-        if self.import_task or not self.pending or self.closing:
+        if self.import_task or self.asking_password or not self.pending or self.closing:
             return
         path, item = self.pending.popleft()
+        password = self.retry_passwords.pop(path, None)
         item.setText(f"{Path(path).name}  -  Converting...")
         self._operation_progress("Importing")
         self.statusBar().showMessage(
             f"Importing {self.completed + 1}/{self.total}: {Path(path).name}")
         def convert():
-            return self.workspace.import_file(path, with_sizes=True)
+            from lmmt.conversion.errors import PasswordRequiredError
+            try:
+                return self.workspace.import_file(path, with_sizes=True, password=password)
+            except PasswordRequiredError as error:
+                return str(error)  # Ask on the UI thread, then queue the file again.
         task = Task((path, item), convert)
         task.signals.done.connect(self._import_done, Qt.ConnectionType.QueuedConnection)
         self.import_task = task
@@ -371,8 +381,16 @@ class MainWindow(QMainWindow):
     @Slot(object, object, str)
     def _import_done(self, token, result, error):
         self.import_task = None
-        self.completed += 1
         path, item = token
+        if isinstance(result, str) and not self.closing:
+            password = self._ask_password(path, result)
+            if password is not None:
+                self.retry_passwords[path] = password
+                self.pending.appendleft((path, item))
+                self._start_import()
+                return
+            error = "Password required: " + result
+        self.completed += 1
         if error:
             self.failed += 1
             unsupported = error.startswith("Unsupported format:")
@@ -380,7 +398,7 @@ class MainWindow(QMainWindow):
             item.setText(f"{Path(path).name}  -  {label}")
             item.setData(Qt.ItemDataRole.UserRole+1, error)
             item.setToolTip(f"{path}\n{error}\nDouble-click for full details")
-        elif not self.closing:
+        elif not self.closing and not isinstance(result, str):
             source, count, sizes = result
             self.page_sizes.update({(source.id, i): tuple(map(float, size)) for i,size in enumerate(sizes)})
             item.setData(Qt.ItemDataRole.UserRole, source.id)
@@ -392,6 +410,17 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(
                 f"{self.completed}/{self.total} imported  -  {self.failed} failed"
                 + ("  -  Double-click failed files for details" if self.failed else ""))
+
+    def _ask_password(self, path, message):
+        """Password typed for path, or None if the user cancels."""
+        self.asking_password = True
+        try:
+            text, accepted = QInputDialog.getText(
+                self, "Password needed", f"{message}:\n{Path(path).name}",
+                QLineEdit.EchoMode.Password)
+        finally:
+            self.asking_password = False
+        return text if accepted and not self.closing else None
 
     def _show_import_error(self, item):
         error = item.data(Qt.ItemDataRole.UserRole+1)
@@ -926,12 +955,26 @@ class MainWindow(QMainWindow):
             path += ".pdf"
         self.export_to(path, ids)
 
-    def export_to(self, path, ids=None):
+    def save_protected_pdf(self):
+        if self.export_task or not self.document.pages:
+            return
+        from lmmt.ui.password import NewPasswordDialog
+        dialog = NewPasswordDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save password-protected PDF", "", "PDF (*.pdf)")
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        self.export_to(path, password=dialog.password())
+
+    def export_to(self, path, ids=None, password=None):
         if self.export_task:
             return
         document = self.document
         protected = tuple(self.workspace.protected_paths)
-        task = Task(str(path), lambda: export_pdf(document, path, ids, protected))
+        task = Task(str(path), lambda: export_pdf(document, path, ids, protected, password))
         task.signals.done.connect(self._export_done, Qt.ConnectionType.QueuedConnection)
         self.export_task = task
         task.operation = "Exporting"

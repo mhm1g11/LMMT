@@ -78,7 +78,7 @@ class RedesignTests(unittest.TestCase):
         w = self.w
         self.assertEqual(list(w.rail_actions),
                          ["import", "text", "image", "signature", "highlight", "draw", "stamp",
-                          "undo", "redo", "print", "save", "compress"])
+                          "undo", "redo", "print", "save", "compress", "protect"])
         for action in w.rail_actions.values():
             self.assertFalse(action.icon().isNull())
             self.assertTrue(action.toolTip())

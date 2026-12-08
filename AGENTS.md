@@ -31,6 +31,8 @@
 - Sampled theme accent is #075965; never recolour document annotations as theme.
 - Capture insertion geometry before modal dialogs; require finite positive boxes.
 - Keep the empty workspace font-free and defer PDF/image/COM engines until needed.
+- Passwords are never stored in Document, history or logs. Page numbers and watermark
+  live in Document; one painter serves preview, thumbnails and export.
 - Windows releases must bundle pywin32; retain per-engine import error details.
 - The folder build wrapped by the Inno Setup installer (packaging/windows/LMPT.iss,
   tools/build_windows_installer.py) is the Windows release default; one-file

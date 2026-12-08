@@ -5,10 +5,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-def export_pdf(document, destination, page_ids=None, protected_paths=()):
+def export_pdf(document, destination, page_ids=None, protected_paths=(), password=None):
     from pypdf import PdfReader, PdfWriter
     from lmmt.document.organisation import selected_pages
 
+    if password is not None and not password:
+        raise ValueError("A password cannot be empty")
     destination = checked_destination(document, destination, protected_paths)
     pages = document.pages if page_ids is None else selected_pages(document, page_ids)
     if not pages:
@@ -51,6 +53,8 @@ def export_pdf(document, destination, page_ids=None, protected_paths=()):
                     writer.pdf_header = max(writer.pdf_header, "%PDF-1.4")
                     from lmmt.export.overlay import embed_decorations
                     embed_decorations(output, decorations)
+            if password is not None:
+                writer.encrypt(password, algorithm="AES-256")
             with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",
                                     delete=False) as handle:
                 temporary = Path(handle.name)

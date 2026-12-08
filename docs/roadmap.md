@@ -34,7 +34,8 @@ Implemented on v2-development:
     screen-reader names, F6 area cycling, zoom/page shortcuts and arrow-key nudging.
 
 12. Open files from Finder/Explorer and the command line; document-wide page numbers
-    and watermark with preview, undo and vector export.
+    and watermark with preview, undo and vector export; opening password-protected
+    PDFs and saving AES-256 protected copies.
 
 Outstanding (not implemented):
 
@@ -46,7 +47,7 @@ Outstanding (not implemented):
 - Screen-reader testing with VoiceOver and Windows Narrator on real installations.
 - Portable project save/open (deferred), richer typography and packaging/migration.
 - OCR and advanced text-layout selection, editing imported native annotations.
-- Page cropping, password protection and a published 2.0 release.
+- Page cropping and a published 2.0 release.
 - macOS: Developer ID signing and notarization (needs an Apple Developer account),
   and Intel or universal builds. The Apple silicon
   `LMPT!.app` and `.dmg` are built in CI; see [macOS](macos.md).
