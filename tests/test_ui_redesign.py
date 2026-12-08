@@ -77,8 +77,8 @@ class RedesignTests(unittest.TestCase):
     def test_icon_order_collapsible_sources_and_compact_thumbnails(self):
         w = self.w
         self.assertEqual(list(w.rail_actions),
-                         ["import", "text", "image", "signature", "highlight", "draw",
-                          "undo", "redo", "print", "save", "compress"])
+                         ["import", "text", "image", "signature", "highlight", "draw", "stamp",
+                          "undo", "redo", "print", "save", "compress", "protect"])
         for action in w.rail_actions.values():
             self.assertFalse(action.icon().isNull())
             self.assertTrue(action.toolTip())

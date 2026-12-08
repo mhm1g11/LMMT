@@ -15,6 +15,25 @@ def visible_size(page):
             min(box.top, media.top)-max(box.bottom, media.bottom), page.rotation)
 
 
+def remove_encryption(path, password):
+    """Rewrite a session-owned copy without encryption so every engine can read it."""
+    from pypdf import PdfReader, PdfWriter
+    temporary = path.with_name(path.stem + "-open.pdf")
+    try:
+        with path.open("rb") as stream:
+            reader = PdfReader(stream)
+            reader.decrypt(password)
+            writer = PdfWriter(clone_from=reader)
+            try:
+                with temporary.open("wb") as output:
+                    writer.write(output)
+            finally:
+                writer.close()
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 class Workspace:
     def __init__(self):
         self._temporary = TemporaryDirectory(prefix="lmmt_")
@@ -22,14 +41,17 @@ class Workspace:
         self.protected_paths = set()
         self._blank = None
 
-    def import_file(self, path, with_sizes=False):
+    def import_file(self, path, with_sizes=False, password=None):
         """Copy/convert into the session; return (source, count[, sizes]).
 
         with_sizes adds each page's visible (width, height, rotation), read
         in the same pass that validates the PDF so large files parse once.
+        A password-protected PDF needs password; its session copy is then stored
+        decrypted (the original is untouched and the copy is removed on close).
         """
         from pypdf import PdfReader
-        from lmmt.conversion.errors import UnsupportedFormatError, ConversionError
+        from lmmt.conversion.errors import (UnsupportedFormatError, ConversionError,
+                                            PasswordRequiredError)
         original = Path(path).resolve(strict=True)
         if not original.is_file():
             raise ValueError(f"Not a file: {original}")
@@ -44,8 +66,18 @@ class Workspace:
                 raise ConversionError(f"Conversion failed for {original.name}:\n{error}") from error
             with target.open("rb") as stream:
                 reader = PdfReader(stream)
-                if reader.is_encrypted and not reader.decrypt(""):
-                    raise ValueError("Password-protected PDF is not supported")
+                locked = reader.is_encrypted and not reader.decrypt("")
+                if locked:
+                    if password is None:
+                        raise PasswordRequiredError("This PDF is protected with a password")
+                    if not reader.decrypt(password):
+                        raise PasswordRequiredError("That password is not correct")
+            if locked:
+                remove_encryption(target, password)
+            with target.open("rb") as stream:
+                reader = PdfReader(stream)
+                if reader.is_encrypted:
+                    reader.decrypt("")
                 count = len(reader.pages)
                 if not count:
                     raise ValueError("Document contains no pages")

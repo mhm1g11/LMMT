@@ -43,6 +43,33 @@ content without re-rendering it. Source files cannot be overwritten. Document-le
 outlines, existing digital signatures and interactive forms are not guaranteed to
 survive export.
 
+## Page numbers and watermark
+
+The # button applies page numbers and/or a text watermark to every page. Choose the
+number style, position, starting number and size, and optionally leave the first page
+unnumbered. Numbers follow the current page order; an extract is numbered as its own
+file. Both appear in the preview and thumbnails, are included when saving, printing
+and compressing, can be undone, and are untick-to-remove.
+
+## Passwords
+
+Importing a protected PDF asks for its password; Cancel marks only that file as
+failed. The session works from a decrypted copy in a private temporary folder, which
+is deleted when LMPT! closes (a crash can leave it behind). The original file is not
+changed.
+
+The lock button saves a copy of the current document protected with AES-256. Type the
+password twice; a forgotten password cannot be recovered. Ordinary Save, Extract and
+Save compressed write unprotected files, even if the source was protected.
+
+## Open files from the system
+
+PDFs and images can be opened with LMPT! from Finder (Open With) or Explorer (Open
+with), by dropping them on the application icon, or as command-line arguments
+(`python -m lmmt report.pdf`). LMPT! never makes itself the default viewer. On macOS
+opened files are added to the running window; on Windows each launch opens a new
+window.
+
 ## Edit
 
 See [editing tools](editing.md) for text, images, signatures, highlighting and

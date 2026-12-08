@@ -5,3 +5,7 @@ class UnsupportedFormatError(ValueError):
 
 class ConversionError(RuntimeError):
     pass
+
+
+class PasswordRequiredError(ValueError):
+    """An encrypted PDF needs a password, or the one given was wrong."""

@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (
     QPushButton, QColorDialog, QDialogButtonBox, QGraphicsPathItem,
 )
 from lmmt.editing.elements import element_data
-from lmmt.editing.painting import paint_element, text_document, markup_path, paint_order
+from lmmt.editing.painting import (paint_element, text_document, markup_path, paint_order,
+                                   paint_decorations)
 from lmmt.editing.markup import highlight_from_quads, selected_text_quads, ink_from_points
 
 
@@ -168,6 +169,27 @@ class DraftMarkup(QGraphicsPathItem):
         painter.restore()
 
 
+class DecorationItem(QGraphicsItem):
+    """Non-interactive watermark and page number above the page and its elements."""
+    def __init__(self, width, height, decorations):
+        super().__init__()
+        self.size = (width, height)
+        self.decorations = decorations
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setZValue(5)
+
+    def boundingRect(self):
+        return QRectF(0, 0, *self.size)
+
+    def shape(self):
+        from PySide6.QtGui import QPainterPath
+        return QPainterPath()  # Never intercept clicks meant for elements below.
+
+    def paint(self, painter, option, widget=None):
+        painter.setClipRect(self.boundingRect())
+        paint_decorations(painter, *self.size, self.decorations)
+
+
 class PageCanvas(QGraphicsView):
     activated = Signal()
 
@@ -202,6 +224,8 @@ class PageCanvas(QGraphicsView):
         self.elements = {}
         self.mode = "select"
         self.annotation_state = None
+        self.decorations = ()
+        self.decoration_item = None
         self.text_map = ()
         self.markup_settings = {
             "highlight": dict(color="#ffe066", opacity=.4, mode="text"),
@@ -233,6 +257,8 @@ class PageCanvas(QGraphicsView):
         self.geometry = None
         self.base_pixmap = None
         self.annotation_state = None
+        self.decorations = ()
+        self.decoration_item = None
 
     def setText(self, text):
         self.clear()
@@ -290,6 +316,17 @@ class PageCanvas(QGraphicsView):
             self.elements[annotation.id] = item
             item.setSelected(annotation.id == selected)
         self.annotation_state = page.annotations
+
+    def set_decorations(self, decorations):
+        if self.geometry is None or decorations == self.decorations:
+            return
+        if self.decoration_item is not None:
+            self.scene().removeItem(self.decoration_item)
+            self.decoration_item = None
+        self.decorations = decorations
+        if decorations:
+            self.decoration_item = DecorationItem(*self.geometry.size, decorations)
+            self.scene().addItem(self.decoration_item)
 
     def selected_element_id(self):
         return next((item.annotation.id for item in self.scene().selectedItems()

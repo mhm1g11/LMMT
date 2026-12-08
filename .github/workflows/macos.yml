@@ -56,6 +56,7 @@ jobs:
           from pypdf import PdfWriter
           Image.new('RGB', (400, 300), 'teal').save('build/probe/image.png')
           writer = PdfWriter(); writer.add_blank_page(300, 400); writer.add_blank_page(300, 400)
+          writer.encrypt('', 'owner', algorithm='AES-256')  # proves AES support is bundled
           writer.write('build/probe/two.pdf')"
           'dist/LMPT!.app/Contents/MacOS/LMPT' --import-report build/probe/report.json build/probe/two.pdf build/probe/image.png
           python -c "
