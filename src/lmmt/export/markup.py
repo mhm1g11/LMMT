@@ -13,7 +13,8 @@ def numbers(values):
 
 def add_markup(writer, page, annotations):
     # Duplicate pages must not share a mutable /Annots array.
-    page[NameObject("/Annots")] = ArrayObject(list(page.get("/Annots", [])))
+    from lmmt.rendering.forms import annotations as page_annotations
+    page[NameObject("/Annots")] = ArrayObject(page_annotations(page))
     for annotation in annotations:
         data = element_data(annotation)
         corners = [local_to_pdf(data,x,y) for x,y in (

@@ -17,7 +17,7 @@ def _rect(*values):
     return ArrayObject([FloatObject(v) for v in values])
 
 
-def write_form_pdf(path):
+def write_form_pdf(path, indirect=False):
     writer = PdfWriter()
     page = writer.add_blank_page(612, 792)
     font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
@@ -65,7 +65,14 @@ def write_form_pdf(path):
         annots.append(ref)
         fields.append(ref)
     fields.append(group)
-    page[NameObject("/Annots")] = annots
+    if indirect:
+        # As Word's PDF export writes it: /Annots by reference, one shared text picture.
+        shared = _stream(writer, b"")
+        for ref in (name, notes):
+            ref.get_object()[NameObject("/AP")] = DictionaryObject({NameObject("/N"): shared})
+        page[NameObject("/Annots")] = writer._add_object(annots)
+    else:
+        page[NameObject("/Annots")] = annots
     writer._root_object[NameObject("/AcroForm")] = DictionaryObject({
         NameObject("/Fields"): fields,
         NameObject("/DA"): TextStringObject("/Helv 12 Tf 0 g"),

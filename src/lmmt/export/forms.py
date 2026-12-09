@@ -1,5 +1,5 @@
 """Keep fillable fields working in an exported PDF and write the user's values in."""
-from lmmt.rendering.forms import full_name
+from lmmt.rendering.forms import annotations as page_annotations, full_name
 
 
 def _top_reference(reference):
@@ -27,7 +27,7 @@ def rebuild_form(writer, outputs, readers, document):
         reader = readers[page.source_id]
         source_form = reader.trailer["/Root"].get("/AcroForm")
         values = document.form_values_for(page.source_id)
-        for reference in output.get("/Annots") or ():
+        for reference in page_annotations(output):
             widget = reference.get_object()
             if widget.get("/Subtype") != "/Widget":
                 continue
@@ -83,19 +83,22 @@ def rebuild_form(writer, outputs, readers, document):
         form[NameObject("/DR")] = resources
     writer._root_object[NameObject("/AcroForm")] = form
     for output, name, value, widget in pending:
+        # Fields may share one appearance stream in the source; drawing into it would
+        # show the last value in every field, so each gets a fresh one.
+        if "/AP" in widget:
+            del widget["/AP"]
         try:
             # Draw the new text into the field, so every viewer shows it.
             writer.update_page_form_field_values(output, {name: value}, auto_regenerate=False)
         except Exception:
-            if "/AP" in widget:
-                del widget["/AP"]  # A stale picture would show the old text.
+            pass  # Without a picture, viewers draw the value themselves (NeedAppearances).
 
 
 def restore_parents(writer, output, source_page, cache):
     """pypdf drops /Parent when it copies a page, which splits radio groups and named
     field trees. Re-link each copied widget to a single copy of its parent fields."""
     from pypdf.generic import ArrayObject, DictionaryObject, NameObject
-    copied, original = output.get("/Annots") or (), source_page.get("/Annots") or ()
+    copied, original = page_annotations(output), page_annotations(source_page)
     if len(copied) != len(original):
         return
 
@@ -146,7 +149,7 @@ def add_fields(output, annotations):
                        NameObject("/BBox"): numbers((0, 0, width, height))})
         return writer._add_object(stream)
 
-    annots = ArrayObject(list(output.get("/Annots", [])))
+    annots = ArrayObject(page_annotations(output))
     for annotation in annotations:
         data = element_data(annotation)
         corners = [local_to_pdf(data, x, y) for x, y in (

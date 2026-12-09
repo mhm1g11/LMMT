@@ -78,6 +78,25 @@ class FormReadWriteTests(unittest.TestCase):
                     if r.get_object().get("/T") == "name")
         self.assertIn(b"Mats Marquardt", name["/AP"]["/N"].get_object().get_data())
 
+    def test_annotations_by_reference_and_shared_pictures(self):
+        from pypdf import PdfReader
+        from lmmt.export.pdf import export_pdf
+        pdf = write_form_pdf(self.root / "word.pdf", indirect=True)
+        self.assertEqual(len(form_fields(pdf, 0)), 6)
+        source = SourceReference(pdf, pdf)
+        doc = Document().add_source(source, 1)
+        doc = doc.set_form_value(source.id, "name", "First").set_form_value(source.id, "notes", "Second")
+        out = self.root / "out.pdf"
+        export_pdf(doc, out)
+        pictures = {}
+        for ref in PdfReader(out).pages[0]["/Annots"]:
+            widget = ref.get_object()
+            if widget.get("/T") in ("name", "notes"):
+                pictures[widget["/T"]] = widget["/AP"]["/N"].get_object().get_data()
+        self.assertIn(b"First", pictures["name"])
+        self.assertNotIn(b"Second", pictures["name"])
+        self.assertIn(b"Second", pictures["notes"])
+
     def test_export_without_forms_adds_no_acroform(self):
         from pypdf import PdfReader, PdfWriter
         from lmmt.export.pdf import export_pdf

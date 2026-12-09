@@ -131,8 +131,9 @@ class FormLayer(QGraphicsRectItem):
             combo = QComboBox()
             for value, label in field["options"]:
                 combo.addItem(label, value)
-            self._style(combo, height)
-            combo.setStyleSheet("")
+            combo.setStyleSheet("QComboBox { padding: 0 2px; background: rgb(219,233,255);"
+                                " border: 1px solid rgb(120,150,200); }"
+                                "QComboBox::drop-down { width: 10px; border: none; }")
             font = QFont("Helvetica")
             font.setPixelSize(max(5, min(14, round(height*.6))))
             combo.setFont(font)

@@ -56,10 +56,19 @@ def _options(field):
     return tuple(options)
 
 
+def annotations(page):
+    """A page's /Annots as a list, whether stored inline or as a reference."""
+    value = page.get("/Annots")
+    if value is None:
+        return []
+    value = value.get_object() if hasattr(value, "get_object") else value
+    return list(value) if isinstance(value, list) else []
+
+
 def page_fields(page):
     """Fields on a pypdf page as plain dicts in raw PDF coordinates."""
     fields = []
-    for reference in page.get("/Annots") or ():
+    for reference in annotations(page):
         widget = reference.get_object()
         if widget.get("/Subtype") != "/Widget":
             continue

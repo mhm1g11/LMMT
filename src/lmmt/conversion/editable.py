@@ -67,10 +67,10 @@ def _clean_page(writer, page, element_ids):
                                      if not str(k).startswith(XOBJECT_PREFIX)})
             resources[NameObject("/XObject")] = kept
         page[NameObject("/Resources")] = resources
-    annots = page.get("/Annots")
-    if annots is not None:
+    from lmmt.rendering.forms import annotations as page_annotations
+    if page.get("/Annots") is not None:
         page[NameObject("/Annots")] = ArrayObject(
-            a for a in annots.get_object() if str(a.get_object().get("/NM", "")) not in element_ids)
+            a for a in page_annotations(page) if str(a.get_object().get("/NM", "")) not in element_ids)
     for key in (PAGE_KEY, "/LMPT_Wrapped"):
         if key in page:
             del page[key]
@@ -86,7 +86,8 @@ def _keep_filled_fields(page, elements):
     """A field added in LMPT! that someone has since filled in stays a real field, so
     the answers are kept; only empty ones come back as movable elements."""
     filled = set()
-    for reference in page.get("/Annots") or ():
+    from lmmt.rendering.forms import annotations as page_annotations
+    for reference in page_annotations(page):
         widget = reference.get_object()
         if widget.get("/Subtype") == "/Widget" and _filled(widget):
             filled.add(str(widget.get("/NM", "")))
