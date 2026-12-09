@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from lmmt.conversion import macoffice
+from lmmt.conversion import macdocs, macoffice
 
 SUPPORTED_EXTENSIONS = {
     ".pdf",
@@ -495,6 +495,17 @@ def convert_to_pdf(
 
             target_pdf.unlink(missing_ok=True)
             app = macoffice.office_app_for(ext)
+
+            # Word documents are handled by macOS itself: driving Word makes macOS ask
+            # the user for permission, which we avoid.
+            if ext in macdocs.EXTENSIONS and macdocs.available():
+                try:
+                    macdocs.convert(source, target_pdf)
+                    return
+                except Exception as exc:
+                    office_error = exc
+                    target_pdf.unlink(missing_ok=True)
+                app = None
 
             if app:
 
