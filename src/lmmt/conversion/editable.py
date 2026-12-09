@@ -77,6 +77,32 @@ def _clean_page(writer, page, element_ids):
     return True
 
 
+def _filled(widget):
+    value = widget.get("/V")
+    return value is not None and str(value) not in ("", "/Off")
+
+
+def _keep_filled_fields(page, elements):
+    """A field added in LMPT! that someone has since filled in stays a real field, so
+    the answers are kept; only empty ones come back as movable elements."""
+    filled = set()
+    for reference in page.get("/Annots") or ():
+        widget = reference.get_object()
+        if widget.get("/Subtype") == "/Widget" and _filled(widget):
+            filled.add(str(widget.get("/NM", "")))
+    return tuple(a for a in elements if not (a.kind == "field" and a.id in filled))
+
+
+def _drop_from_form(writer, removed):
+    form = writer._root_object.get("/AcroForm")
+    if form is None or not removed:
+        return
+    from pypdf.generic import ArrayObject, NameObject
+    form = form.get_object()
+    form[NameObject("/Fields")] = ArrayObject(
+        f for f in form.get("/Fields", ()) if str(f.get_object().get("/NM", "")) not in removed)
+
+
 def extract_edits(path):
     """Edits stored by LMPT!: ({page index: (Annotation, ...)}, settings) or None.
 
@@ -107,8 +133,10 @@ def extract_edits(path):
                                  json.loads(page[PAGE_KEY].get_object().get_data()))
             except (ValueError, TypeError):
                 elements = ()
+        elements = _keep_filled_fields(page, elements)
         if not _clean_page(writer, page, {a.id for a in elements}):
             return None  # Changed by another program: keep the page as it is.
+        _drop_from_form(writer, {a.id for a in elements if a.kind == "field"})
         if elements:
             pages[index] = elements
     with NamedTemporaryFile(dir=path.parent, prefix=".lmpt-", suffix=".pdf",

@@ -43,7 +43,11 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
                     from lmmt.editing.elements import element_data
                     for annotation in page.annotations:
                         element_data(annotation)
-                    overlays = tuple(a for a in page.annotations if a.kind not in ("highlight","ink"))
+                    overlays = tuple(a for a in page.annotations if a.kind not in ("highlight","ink","field"))
+                    added_fields = tuple(a for a in page.annotations if a.kind == "field")
+                    if added_fields:
+                        from lmmt.export.forms import add_fields
+                        add_fields(output, added_fields)
                     markup = tuple(a for a in page.annotations if a.kind in ("highlight","ink"))
                     if overlays:
                         embed_elements(output, overlays)

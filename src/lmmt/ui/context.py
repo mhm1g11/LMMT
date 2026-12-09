@@ -2,7 +2,7 @@
 from PySide6.QtCore import Signal,Qt,QSize
 from PySide6.QtGui import QColor,QFont
 from PySide6.QtWidgets import (QWidget,QHBoxLayout,QFontComboBox,QDoubleSpinBox,
-                               QToolButton,QComboBox,QColorDialog,QLabel,QFrame)
+                               QToolButton,QComboBox,QColorDialog,QLabel,QFrame,QLineEdit)
 from lmmt.ui.chrome import icon
 from lmmt.ui.values import ValueSlider
 
@@ -42,6 +42,28 @@ class ContextToolbar(QWidget):
         image.addWidget(self._symbol("rotate-cw","Rotation"))
         image.addWidget(self.rotation)
         layout.addWidget(self.image_group)
+        self.field_group,field = self._group()
+        self.field_type = QComboBox()
+        for label,value in (("Text","text"),("Multi-line text","multiline"),
+                            ("Tick box","check"),("Drop-down","choice")):
+            self.field_type.addItem(label,value)
+        self.field_type.setToolTip("Field type")
+        self.field_name = QLineEdit()
+        self.field_name.setFixedWidth(130)
+        self.field_name.setToolTip("Field name")
+        self.field_name.setPlaceholderText("Field name")
+        self.field_options = QLineEdit()
+        self.field_options.setFixedWidth(170)
+        self.field_options.setToolTip("Drop-down choices, separated by commas")
+        self.field_options.setPlaceholderText("Choices, separated by commas")
+        field.addWidget(self.field_type)
+        self._divider(field)
+        field.addWidget(self.field_name)
+        field.addWidget(self.field_options)
+        self.field_type.currentIndexChanged.connect(self._field_type_changed)
+        self.field_name.editingFinished.connect(self._field_name_changed)
+        self.field_options.editingFinished.connect(self._field_options_changed)
+        layout.addWidget(self.field_group)
         self.markup_controls = {}
         for tool in ("highlight","draw"):
             group,row = self._group()
@@ -86,7 +108,8 @@ class ContextToolbar(QWidget):
     def has_controls(self):
         """True while any editing control group is showing."""
         return any(group.isVisibleTo(self) for group in
-                   (self.text_group, self.image_group, self.highlight_group, self.drawing_group))
+                   (self.text_group, self.image_group, self.field_group,
+                    self.highlight_group, self.drawing_group))
 
     def _name_controls(self):
         """Give every tooltip-labelled control the same screen-reader name."""
@@ -168,6 +191,24 @@ class ContextToolbar(QWidget):
         self.colour.clicked.connect(self.choose_colour)
         self._name_controls()
 
+    def _field_type_changed(self,index):
+        value = self.field_type.itemData(index)
+        self.field_options.setVisible(value == "choice")
+        if value == "multiline":
+            self.emit_change(field_type="text",multiline=True)
+        else:
+            self.emit_change(field_type=value,multiline=False)
+
+    def _field_name_changed(self):
+        name = self.field_name.text().strip().replace(".","")[:100]
+        if name and name != self.current_field_name:
+            self.current_field_name = name
+            self.emit_change(name=name)
+
+    def _field_options_changed(self):
+        options = [o.strip() for o in self.field_options.text().split(",") if o.strip()]
+        self.emit_change(options=options)
+
     def emit_change(self,**changes):
         if not self.loading and self.selection_key:
             self.changed.emit(changes)
@@ -198,6 +239,7 @@ class ContextToolbar(QWidget):
             self._ensure_text()
         self.text_group.setVisible(kind == "text")
         self.image_group.setVisible(kind in ("image","signature"))
+        self.field_group.setVisible(kind == "field")
         self.delete.setVisible(annotation is not None)
         self.delete_divider.setVisible(annotation is not None)
         for tool,target_kind in (("highlight","highlight"),("draw","ink")):
@@ -222,6 +264,15 @@ class ContextToolbar(QWidget):
             self.align.setCurrentIndex(self.align.findData(data["align"]))
             self.current_colour = data["color"]
             self.colour.setStyleSheet("border-bottom: 3px solid "+data["color"]+";")
+        elif kind == "field":
+            kind_value = "multiline" if data["field_type"] == "text" and data.get("multiline") else data["field_type"]
+            self.field_type.setCurrentIndex(self.field_type.findData(kind_value))
+            self.current_field_name = data["name"]
+            if not self.field_name.hasFocus():
+                self.field_name.setText(data["name"])
+            if not self.field_options.hasFocus():
+                self.field_options.setText(", ".join(data.get("options",[])))
+            self.field_options.setVisible(data["field_type"] == "choice")
         elif kind in ("image","signature"):
             self.opacity.setValue(round(data.get("opacity",1)*100))
             self.rotation.setValue(((geometry.rotation-data["angle"]+180)%360)-180)

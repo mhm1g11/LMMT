@@ -17,7 +17,13 @@ part of the source page.
   field and type (Enter or clicking elsewhere confirms), click tick boxes and radio
   buttons, and pick drop-down entries. Every change can be undone. Saving writes the
   values into the PDF and keeps the fields fillable; the original file is unchanged.
-  Flat (scanned or printed) forms have no fields: use Add text to type onto them.
+  Flat (scanned or printed) forms have no fields: use Add text to type onto them,
+  or add real fields to them.
+- **Add form field**: places a fillable field in the middle of the visible page. Drag
+  to move, drag the corner to resize, and choose Text, Multi-line text, Tick box or
+  Drop-down (with comma-separated choices) and a name in the toolbar. The saved PDF has
+  real form fields anyone can fill in. Reopened in LMPT!, empty added fields can be
+  moved and changed again; fields someone has already filled in keep their answers.
 - **Add signature**: import a PNG/JPG or choose a saved signature preview, then
   confirm. It is inserted and selected immediately. Imported signatures are saved
   locally for future sessions.

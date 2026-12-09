@@ -61,12 +61,26 @@ def rebuild_form(writer, outputs, readers, document):
     form = DictionaryObject()
     form[NameObject("/Fields")] = fields
     form[NameObject("/NeedAppearances")] = BooleanObject(True)
+    from pypdf.generic import TextStringObject as _Text
+    form[NameObject("/DA")] = _Text("/Helv 0 Tf 0 g")
     if template is not None:
         for key in ("/DA", "/Q"):
             if key in template:
                 form[NameObject(key)] = template[key].clone(writer) if hasattr(template[key], "clone") else template[key]
         if "/DR" in template:
             form[NameObject("/DR")] = template["/DR"].clone(writer)
+    # Fields added in LMPT! write with Helvetica: make sure the form can find it.
+    resources = form.get("/DR")
+    resources = resources.get_object() if resources is not None else DictionaryObject()
+    fonts = resources.get("/Font")
+    fonts = fonts.get_object() if fonts is not None else DictionaryObject()
+    if "/Helv" not in fonts:
+        fonts[NameObject("/Helv")] = writer._add_object(DictionaryObject({
+            NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/Encoding"): NameObject("/WinAnsiEncoding")}))
+        resources[NameObject("/Font")] = fonts
+        form[NameObject("/DR")] = resources
     writer._root_object[NameObject("/AcroForm")] = form
     for output, name, value, widget in pending:
         try:
@@ -110,3 +124,76 @@ def restore_parents(writer, output, source_page, cache):
         parent = parent_copy(source.raw_get("/Parent"))
         after.get_object()[NameObject("/Parent")] = parent
         parent.get_object()["/Kids"].append(after)
+
+
+def add_fields(output, annotations):
+    """Turn fields the user added into real, empty PDF form fields on this page."""
+    from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject,
+                               NameObject, NumberObject, TextStringObject)
+    from lmmt.editing.elements import element_data
+    from lmmt.editing.markup import local_to_pdf
+    from lmmt.rendering.forms import COMBO, MULTILINE
+    writer = output.indirect_reference.pdf
+
+    def numbers(values):
+        return ArrayObject(FloatObject(v) for v in values)
+
+    def appearance(width, height, content):
+        stream = DecodedStreamObject()
+        stream.set_data(content.encode("ascii"))
+        stream.update({NameObject("/Type"): NameObject("/XObject"),
+                       NameObject("/Subtype"): NameObject("/Form"),
+                       NameObject("/BBox"): numbers((0, 0, width, height))})
+        return writer._add_object(stream)
+
+    annots = ArrayObject(list(output.get("/Annots", [])))
+    for annotation in annotations:
+        data = element_data(annotation)
+        corners = [local_to_pdf(data, x, y) for x, y in (
+            (0, 0), (data["width"], 0), (0, data["height"]), (data["width"], data["height"]))]
+        left, bottom = min(p[0] for p in corners), min(p[1] for p in corners)
+        right, top = max(p[0] for p in corners), max(p[1] for p in corners)
+        width, height = right-left, top-bottom
+        background = f"0.86 0.91 1 rg 0 0 {width:.3f} {height:.3f} re f "
+        border = f"0.35 0.5 0.75 RG 0.8 w 0.4 0.4 {width-.8:.3f} {height-.8:.3f} re S"
+        widget = DictionaryObject({
+            NameObject("/Type"): NameObject("/Annot"),
+            NameObject("/Subtype"): NameObject("/Widget"),
+            NameObject("/Rect"): numbers((left, bottom, right, top)),
+            NameObject("/F"): NumberObject(4),
+            NameObject("/T"): TextStringObject(data["name"]),
+            NameObject("/NM"): TextStringObject(annotation.id),
+            NameObject("/P"): output.indirect_reference,
+            NameObject("/MK"): DictionaryObject({
+                NameObject("/BG"): numbers((.86, .91, 1)),
+                NameObject("/BC"): numbers((.35, .5, .75))}),
+        })
+        size = max(4, min(12, round(height*.6))) if not data.get("multiline") else 10
+        kind = data["field_type"]
+        if kind == "check":
+            side = min(width, height)
+            tick = (f"q 0.1 0.1 0.1 RG {side*.12:.3f} w 1 J 1 j "
+                    f"{side*.2:.3f} {side*.5:.3f} m {side*.42:.3f} {side*.28:.3f} l "
+                    f"{side*.8:.3f} {side*.75:.3f} l S Q")
+            widget.update({
+                NameObject("/FT"): NameObject("/Btn"),
+                NameObject("/V"): NameObject("/Off"),
+                NameObject("/AS"): NameObject("/Off"),
+                NameObject("/AP"): DictionaryObject({NameObject("/N"): DictionaryObject({
+                    NameObject("/Yes"): appearance(width, height, background+border+" "+tick),
+                    NameObject("/Off"): appearance(width, height, background+border)})}),
+            })
+        else:
+            widget[NameObject("/DA")] = TextStringObject(f"/Helv {size} Tf 0 g")
+            widget[NameObject("/AP")] = DictionaryObject({
+                NameObject("/N"): appearance(width, height, background+border)})
+            if kind == "choice":
+                widget[NameObject("/FT")] = NameObject("/Ch")
+                widget[NameObject("/Ff")] = NumberObject(COMBO)
+                widget[NameObject("/Opt")] = ArrayObject(TextStringObject(o) for o in data.get("options", []))
+            else:
+                widget[NameObject("/FT")] = NameObject("/Tx")
+                if data.get("multiline"):
+                    widget[NameObject("/Ff")] = NumberObject(MULTILINE)
+        annots.append(writer._add_object(widget))
+    output[NameObject("/Annots")] = annots

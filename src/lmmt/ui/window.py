@@ -398,6 +398,7 @@ class MainWindow(QMainWindow):
             None,
             ("text", "type", "Add text", lambda: self.set_edit_mode("text")),
             ("note", "sticky-note", "Add post-it note", lambda: self.set_edit_mode("note")),
+            ("field", "text-cursor-input", "Add form field", lambda: self.set_edit_mode("field")),
             ("image", "image-plus", "Add image", lambda: self.set_edit_mode("image")),
             ("signature", "signature", "Add signature", lambda: self.set_edit_mode("signature")),
             ("highlight", "highlighter", "Highlight - drag over PDF text or choose Rectangle (Esc to select)", lambda: self.set_edit_mode("highlight")),
@@ -421,7 +422,7 @@ class MainWindow(QMainWindow):
             action.setToolTip(tooltip)
             action.setObjectName("tool_"+key)
             action.setEnabled(callback is not None)
-            if key in ("import", "text", "note", "image", "signature", "highlight", "draw"):
+            if key in ("import", "text", "note", "field", "image", "signature", "highlight", "draw"):
                 action.setCheckable(True)
                 action.setChecked(key == "import")
             if callback:
@@ -429,7 +430,7 @@ class MainWindow(QMainWindow):
             self.rail.addAction(action)
             self.rail_actions[key] = action
             self.rail.widgetForAction(action).setFixedSize(34, 34)
-        self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "note", "image", "signature", "highlight", "draw")}
+        self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "note", "field", "image", "signature", "highlight", "draw")}
         self.save_button = self.rail.widgetForAction(self.rail_actions["save"])
 
     def collapse_sources(self):
@@ -1341,7 +1342,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Output failed", error)
 
     def set_edit_mode(self, mode):
-        if mode not in ("select", "text", "note", "image", "signature", "highlight", "draw"):
+        if mode not in ("select", "text", "note", "field", "image", "signature", "highlight", "draw"):
             return
         if mode in ("highlight","draw") and self.edit_mode == mode:
             mode = "select"
@@ -1428,6 +1429,14 @@ class MainWindow(QMainWindow):
             properties = dict(text="", font="Helvetica", size=12, color=NOTE_TEXT,
                               align="left", bold=False, italic=False, fill=NOTE_FILL)
             kind, width, height = "text", 170, 150
+        elif self.edit_mode == "field":
+            taken = {element_data(a).get("name") for p in self.document.pages
+                     for a in p.annotations if a.kind == "field"}
+            number = 1
+            while f"Field {number}" in taken:
+                number += 1
+            properties = dict(field_type="text", name=f"Field {number}", multiline=False, options=[])
+            kind, width, height = "field", 180, 22
         elif self.edit_mode in ("image", "signature") and self.pending_asset:
             encoded, (w, h) = self.pending_asset
             width, height = 180, 180*h/w

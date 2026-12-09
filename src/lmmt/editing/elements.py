@@ -6,7 +6,8 @@ import re
 from dataclasses import replace
 from lmmt.document import Annotation
 
-KINDS = {"text", "image", "signature", "highlight", "ink"}
+KINDS = {"text", "image", "signature", "highlight", "ink", "field"}
+FIELD_TYPES = ("text", "check", "choice")
 NOTE_FILL = "#fff0a3"
 NOTE_TEXT = "#3b3820"
 
@@ -61,6 +62,18 @@ def element_data(annotation):
                 raise ValueError("Stroke width must be .1..100")
         elif data.get("mode") not in ("text", "rectangle"):
             raise ValueError("Invalid highlight mode")
+    elif annotation.kind == "field":
+        # A fillable form field the user adds; it is saved as a real PDF form field.
+        if data.get("field_type") not in FIELD_TYPES:
+            raise ValueError("Unknown field type")
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 100 or "." in name:
+            raise ValueError("Field names need 1..100 characters and no dots")
+        if type(data.get("multiline", False)) is not bool:
+            raise ValueError("multiline must be a boolean")
+        options = data.get("options", [])
+        if not isinstance(options, list) or not all(isinstance(o, str) and o for o in options):
+            raise ValueError("Drop-down options must be text")
     else:
         if not isinstance(data.get("image_base64"), str):
             raise ValueError("Missing image snapshot")

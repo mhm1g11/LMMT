@@ -169,7 +169,7 @@ class ElementItem(QGraphicsObject):
         if self.resizing:
             self.prepareGeometryChange()
             width, height = max(8., event.pos().x()), max(8., event.pos().y())
-            if self.annotation.kind != "text":
+            if self.annotation.kind not in ("text", "field"):
                 ratio = self.before[2] / self.before[3]
                 width = max(width, height * ratio)
                 height = width / ratio

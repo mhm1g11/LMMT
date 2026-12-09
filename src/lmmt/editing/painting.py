@@ -68,6 +68,8 @@ def paint_element(painter, kind, data, document=None, image=None, text=True):
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(markup_path(kind, data))
+    elif kind == "field":
+        paint_field(painter, data)
     elif kind == "text":
         document = document or text_document(data)
         padding = 0
@@ -157,3 +159,36 @@ def paint_decorations(painter, width, height, decorations):
         x = {"left": margin, "center": (width-advance)/2, "right": width-margin-advance}[horizontal]
         y = margin+numbers.size*.8 if vertical == "top" else height-margin
         draw(label, font, x, y, "#000000")
+
+
+FIELD_FILL, FIELD_EDGE, FIELD_LABEL = "#dbe9ff", "#5a7fc0", "#5a6b85"
+
+
+def paint_field(painter, data):
+    """How an added form field looks while it is being placed (not in the saved PDF)."""
+    from PySide6.QtGui import QFont
+    rect = QRectF(0, 0, data["width"], data["height"])
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(FIELD_EDGE), .8, Qt.PenStyle.DashLine))
+    painter.setBrush(QColor(FIELD_FILL))
+    kind = data["field_type"]
+    if kind == "check":
+        side = min(rect.width(), rect.height())
+        box = QRectF(0, 0, side, side)
+        box.moveCenter(rect.center())
+        painter.drawRect(box.adjusted(.4, .4, -.4, -.4))
+        return
+    painter.drawRect(rect.adjusted(.4, .4, -.4, -.4))
+    font = QFont("Helvetica")
+    font.setPixelSize(max(1, round(min(10, data["height"]*.55))))
+    font.setItalic(True)
+    painter.setFont(font)
+    painter.setPen(QColor(FIELD_LABEL))
+    label = data["name"]
+    if kind == "choice":
+        label += "  \u25be"
+        if data.get("options"):
+            label += "  " + ", ".join(data["options"][:3])
+    flags = Qt.AlignmentFlag.AlignLeft | (Qt.AlignmentFlag.AlignTop if data.get("multiline")
+                                          else Qt.AlignmentFlag.AlignVCenter)
+    painter.drawText(rect.adjusted(3, 2, -3, -2), int(flags), label)
