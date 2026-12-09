@@ -1,29 +1,44 @@
 <p align="center">
-  <img src="src/lmmt/ui/assets/logo.png" alt="LMPT! logo" width="200">
+  <img src="src/lmmt/ui/assets/logo.png" alt="LMPT! logo" width="180">
 </p>
 
 <h1 align="center">Let Me PDF This! (LMPT!)</h1>
 
-**A lightweight, local desktop application for creating, organising, editing and compressing PDFs.**
+<p align="center">
+  <strong>Organise, edit, sign, print and compress PDFs, privately, on your own computer.</strong>
+</p>
 
-LMPT! brings everyday PDF tools together in one workspace. Convert documents, rearrange pages, add signatures and annotations, and export a finished PDF without uploading your files or paying for a subscription.
+<p align="center">
+  <a href="https://github.com/mhm1g11/LMPT/actions/workflows/ci.yml"><img src="https://github.com/mhm1g11/LMPT/actions/workflows/ci.yml/badge.svg?branch=v2-development" alt="CI"></a>
+  <a href="https://github.com/mhm1g11/LMPT/actions/workflows/macos.yml"><img src="https://github.com/mhm1g11/LMPT/actions/workflows/macos.yml/badge.svg?branch=v2-development" alt="macOS build"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-2ea44f" alt="MIT licence"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS-075965" alt="Windows and macOS">
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776ab" alt="Python 3.10 or later">
+</p>
 
-> **Version status:** LMPT! 2.0 is under development (`2.0.0.dev0`) on the `v2-development` branch and has no published release yet. The original LMMT 1.0 is available as a standalone Windows executable on the [Releases page](https://github.com/mhm1g11/LMMT/releases).
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#download-and-run">Download</a> ·
+  <a href="docs/guide.md">User guide</a> ·
+  <a href="https://github.com/mhm1g11/LMPT/issues">Report a bug</a>
+</p>
 
-## From LMMT! to LMPT!
+---
 
-The project began as **Let Me Merge This! (LMMT!)**, a small Python application for converting documents to PDF and merging them into a single file.
+LMPT! brings everyday PDF tools together in one workspace. Convert documents, rearrange pages, add text, post-it notes, signatures and annotations, and export a finished PDF without uploading your files or paying for a subscription.
 
-Version 2.0 expands that idea into a visual PDF workspace. The new name, **Let Me PDF This!**, reflects the broader range of tools. The original application remains available.
+> **Status:** LMPT! 2.0 is under development (`2.0.0.dev0`) on the `v2-development` branch and has no published release yet.
 
-## Features in version 2.0
+## Features
 
 | Tool | What it does |
 | --- | --- |
 | Import and convert | Drag and drop PDFs, Word, Excel, PowerPoint and OpenDocument files, and JPEG, PNG, BMP or TIFF images. |
 | Organise | Reorder source files and pages; rotate, duplicate, delete and extract pages; insert blank pages. |
-| View | Browse page thumbnails and scroll through the document with adjustable zoom. |
-| Add text | Insert editable text boxes with formatting and colour controls. |
+| View | Browse page thumbnails, scroll through the document, zoom with the menu or Ctrl+scroll. |
+| Search and page counter | Find text in the document (Ctrl+F) and jump to any page by number. |
+| Add text | Type straight onto the page; format with the font, size and colour controls. |
+| Post-it notes | Drop a soft yellow sticky note on a page. Pages with notes show a badge in the thumbnail pane. |
 | Insert images | Place and resize PNG or JPEG images on any page. |
 | Sign | Insert signature images and reuse them from a local library. |
 | Highlight | Highlight selectable PDF text, or mark rectangular areas on scanned pages. |
@@ -53,16 +68,16 @@ A vertical toolbar holds the main tools; a contextual toolbar shows the settings
 
 ## Download and run
 
-The latest published release is [LMMT 1.0](https://github.com/mhm1g11/LMMT/releases/tag/v1.0.0). To try LMPT! 2.0, run it from source (Python 3.10 or later). The commands below are for Windows:
+There is no published 2.0 release yet. Every build on GitHub keeps a Windows installer and a macOS disk image as downloadable artifacts for 14 days (open a run under [Actions](https://github.com/mhm1g11/LMPT/actions)). To run LMPT! from source you need Python 3.10 or later. The commands below are for Windows:
 
 ```bash
-git clone -b v2-development https://github.com/mhm1g11/LMMT.git
-cd LMMT
+git clone -b v2-development https://github.com/mhm1g11/LMPT.git
+cd LMPT
 python -m pip install -e ".[office]"
 python -m lmmt
 ```
 
-Converting Office documents requires Microsoft Office or LibreOffice. PDFs and images need neither. The internal Python package keeps the original `lmmt` name.
+Converting Office documents uses Microsoft Office or LibreOffice. On a Mac, Word and Excel are used through Microsoft Office, and LibreOffice (free) also covers PowerPoint. PDFs and images need neither. The internal Python package keeps the name `lmmt`.
 
 ## Build and test
 
@@ -73,7 +88,7 @@ python -m PyInstaller --clean --noconfirm "LMPT!.spec"
 python tools/build_windows_installer.py
 ```
 
-Build from PowerShell or Command Prompt: from Git Bash, PyInstaller can bundle unrelated DLLs from Git's folder. PyInstaller produces the release folder app, `dist/LMPT/LMPT!.exe`. The second command needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and wraps that folder into `dist/installer/LMPT-Setup-<version>.exe`. The installer needs no administrator rights: it installs into `%LOCALAPPDATA%\Programs\LMPT`, adds a Start menu entry (and optionally a desktop icon) and registers an uninstaller. The folder app starts about nine times faster than the old single-file build; see the [startup benchmarks](docs/startup-benchmarks.md). A portable single-file `dist/LMPT!.exe` is still available with `$env:LMPT_BUILD_MODE = 'onefile'` before the PyInstaller command. Every CI run on GitHub builds, installs, starts and uninstalls the installer and keeps it as a downloadable artifact for 14 days. `LMMT!.py` and `LMMT!.spec` remain the unchanged 1.0 application and packaging.
+Build from PowerShell or Command Prompt: from Git Bash, PyInstaller can bundle unrelated DLLs from Git's folder. PyInstaller produces the release folder app, `dist/LMPT/LMPT!.exe`. The second command needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and wraps that folder into `dist/installer/LMPT-Setup-<version>.exe`. The installer needs no administrator rights: it installs into `%LOCALAPPDATA%\Programs\LMPT`, adds a Start menu entry (and optionally a desktop icon) and registers an uninstaller. The folder app starts about nine times faster than the old single-file build; see the [startup benchmarks](docs/startup-benchmarks.md). A portable single-file `dist/LMPT!.exe` is still available with `$env:LMPT_BUILD_MODE = 'onefile'` before the PyInstaller command. Every CI run on GitHub builds, installs, starts and uninstalls the installer and keeps it as a downloadable artifact for 14 days.
 
 ## Privacy and document quality
 
@@ -104,7 +119,7 @@ Original documents are never modified. Edits live in a working copy and are writ
 
 ## Feedback
 
-Found a bug or have an idea for a useful PDF tool? Open an [issue](https://github.com/mhm1g11/LMMT/issues). Please avoid attaching confidential documents to public bug reports.
+Found a bug or have an idea for a useful PDF tool? Open an [issue](https://github.com/mhm1g11/LMPT/issues). Please avoid attaching confidential documents to public bug reports.
 
 ---
 

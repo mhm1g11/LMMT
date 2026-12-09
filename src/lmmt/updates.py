@@ -4,10 +4,10 @@ import re
 
 from lmmt.branding import APP_VERSION
 
-REPOSITORY_URL = "https://github.com/mhm1g11/LMMT"
+REPOSITORY_URL = "https://github.com/mhm1g11/LMPT"
 RELEASES_URL = REPOSITORY_URL + "/releases"
 ISSUES_URL = REPOSITORY_URL + "/issues"
-LATEST_API_URL = "https://api.github.com/repos/mhm1g11/LMMT/releases/latest"
+LATEST_API_URL = "https://api.github.com/repos/mhm1g11/LMPT/releases/latest"
 
 _STAGES = {"dev": 0, "a": 1, "alpha": 1, "b": 2, "beta": 2, "rc": 3}
 _VERSION = re.compile(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[.-]?(dev|alpha|beta|rc|a|b)\.?(\d*))?",
