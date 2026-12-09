@@ -22,8 +22,13 @@ part of the source page.
 - **Add form field**: places a fillable field in the middle of the visible page. Drag
   to move, drag the corner to resize, and choose Text, Multi-line text, Tick box or
   Drop-down (with comma-separated choices) and a name in the toolbar. The saved PDF has
-  real form fields anyone can fill in. Reopened in LMPT!, empty added fields can be
-  moved and changed again; fields someone has already filled in keep their answers.
+  real form fields anyone can fill in. Reopened in LMPT!, added fields can be moved
+  and changed again and keep their answers.
+- **Edit fields** (top bar, shown on pages with form fields): switched on, every field,
+  including the PDF's own, can be moved, resized, renamed, retyped or deleted;
+  switched off, all of them are filled in. A PDF field takes LMPT!'s plain look once it
+  is changed. Radio buttons and fields shown in more than one place can be filled but
+  not moved. Adding a field switches editing on.
 - **Add signature**: import a PNG/JPG or choose a saved signature preview, then
   confirm. It is inserted and selected immediately. Imported signatures are saved
   locally for future sessions.

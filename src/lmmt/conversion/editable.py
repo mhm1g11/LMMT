@@ -82,16 +82,29 @@ def _filled(widget):
     return value is not None and str(value) not in ("", "/Off")
 
 
-def _keep_filled_fields(page, elements):
-    """A field added in LMPT! that someone has since filled in stays a real field, so
-    the answers are kept; only empty ones come back as movable elements."""
-    filled = set()
+def _with_answers(page, elements):
+    """Fields made in LMPT! come back as elements carrying the answers now in the file,
+    including ones typed in another program since."""
+    import json
+    from dataclasses import replace
     from lmmt.rendering.forms import annotations as page_annotations
+    answers = {}
     for reference in page_annotations(page):
         widget = reference.get_object()
-        if widget.get("/Subtype") == "/Widget" and _filled(widget):
-            filled.add(str(widget.get("/NM", "")))
-    return tuple(a for a in elements if not (a.kind == "field" and a.id in filled))
+        if widget.get("/Subtype") == "/Widget" and "/NM" in widget:
+            value = widget.get("/V")
+            if widget.get("/FT") == "/Btn":
+                answers[str(widget["/NM"])] = "Yes" if _filled(widget) else ""
+            else:
+                answers[str(widget["/NM"])] = str(value) if value is not None else ""
+    result = []
+    for element in elements:
+        if element.kind == "field" and element.id in answers:
+            data = json.loads(element.payload_json)
+            data["value"] = answers[element.id]
+            element = replace(element, payload_json=json.dumps(data, ensure_ascii=False))
+        result.append(element)
+    return tuple(result)
 
 
 def _drop_from_form(writer, removed):
@@ -134,7 +147,7 @@ def extract_edits(path):
                                  json.loads(page[PAGE_KEY].get_object().get_data()))
             except (ValueError, TypeError):
                 elements = ()
-        elements = _keep_filled_fields(page, elements)
+        elements = _with_answers(page, elements)
         if not _clean_page(writer, page, {a.id for a in elements}):
             return None  # Changed by another program: keep the page as it is.
         _drop_from_form(writer, {a.id for a in elements if a.kind == "field"})

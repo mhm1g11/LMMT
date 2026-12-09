@@ -46,6 +46,7 @@ def render_page(*args, **kwargs):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.fields_editable = False  # Form fields: edit their layout, or fill them in.
         self.setWindowTitle(WINDOW_TITLE)
         self.setWindowIcon(app_icon())
         self.resize(1280, 820)
@@ -160,6 +161,7 @@ class MainWindow(QMainWindow):
         self.context.changed.connect(self.change_selected_properties)
         self.context.tool_changed.connect(self.change_markup_settings)
         self.context.delete_requested.connect(lambda: self.preview.delete_selected())
+        self.context.fields_mode_changed.connect(self.set_fields_editable)
         self.bar_layout = controls
         controls.insertStretch(0, 1)
         controls.addWidget(self.context)
@@ -674,6 +676,7 @@ class MainWindow(QMainWindow):
     def _make_canvas(self, page_id):
         canvas = PageCanvas()
         canvas.markup_settings = self.tool_settings
+        canvas.fields_editable = self.fields_editable
         canvas.created.connect(self.add_markup)
         canvas.notice.connect(self.statusBar().showMessage)
         canvas.selection_mode_requested.connect(lambda: self.set_edit_mode("select"))
@@ -1548,6 +1551,7 @@ class MainWindow(QMainWindow):
                               align="left", bold=False, italic=False, fill=NOTE_FILL)
             kind, width, height = "text", 170, 150
         elif self.edit_mode == "field":
+            self.set_fields_editable(True)  # A new field is placed, so it can be moved.
             taken = {element_data(a).get("name") for p in self.document.pages
                      for a in p.annotations if a.kind == "field"}
             number = 1
@@ -1650,22 +1654,64 @@ class MainWindow(QMainWindow):
             return
         element_id = self.preview.selected_element_id()
         row = self._row_for_id(self.preview.page_id)
-        annotation = next((a for a in self.document.pages[row].annotations if a.id == element_id),
-                          None) if row is not None else None
+        annotation = self._shown_element(row, element_id)
+        has_fields = row is not None and self.preview.has_fields(self.document.pages[row])
+        toggle = has_fields and (annotation is None or annotation.kind == "field")
         state = (self.preview.page_id, annotation, self.preview.geometry, self.edit_mode,
-                 tuple((tool,tuple(sorted(values.items()))) for tool,values in self.tool_settings.items()))
+                 tuple((tool,tuple(sorted(values.items()))) for tool,values in self.tool_settings.items()),
+                 toggle, self.fields_editable)
         if state != self._context_state:
             self._context_state = state
             self.context.refresh(annotation, element_data(annotation) if annotation else None,
                                  self.preview.geometry, self.edit_mode, self.tool_settings)
+            self.context.show_fields_toggle(toggle, self.fields_editable)
             self._arrange_bar()
+
+    def _shown_element(self, row, element_id):
+        """The selected element: one in the Document, or a PDF field shown for editing."""
+        if row is None or element_id is None:
+            return None
+        found = next((a for a in self.document.pages[row].annotations if a.id == element_id), None)
+        if found is None and element_id in self.preview.virtual_fields:
+            item = self.preview.elements.get(element_id)
+            found = item.annotation if item is not None else None
+        return found
+
+    def set_fields_editable(self, on):
+        """Switch every form field between editing its layout and filling it in."""
+        on = bool(on)
+        if on == self.fields_editable:
+            return
+        self.fields_editable = on
+        for canvas in list(self.scroll.canvases.values()):
+            canvas.fields_editable = on
+            row = self._row_for_id(canvas.page_id) if canvas.page_id else None
+            if row is not None:
+                canvas.refresh_elements(self.document.pages[row])
+        self.statusBar().showMessage(
+            "Editing fields: drag to move, use the corner to resize, Delete removes a field"
+            if on else "Filling in: type in the fields, tick boxes and pick from lists")
+        self._update_context()
+
+    def _take_over_field(self, document, page_id, element_id):
+        """A PDF field shown in edit mode becomes an element the first time it changes."""
+        canvas = self.scroll.canvases.get(page_id)
+        field = canvas.virtual_fields.get(element_id) if canvas is not None else None
+        if field is None:
+            return None
+        from lmmt.editing.fields import adopt_field
+        row = self._row_for_id(page_id)
+        value = document.form_values_for(document.pages[row].source_id).get(field["name"])
+        return adopt_field(document, page_id, field, value)
 
     def change_selected_properties(self, changes):
         row = self._row_for_id(self.preview.page_id)
         element_id = self.preview.selected_element_id()
         if row is None or element_id is None:
             return
-        annotation = next(a for a in self.document.pages[row].annotations if a.id == element_id)
+        annotation = self._shown_element(row, element_id)
+        if annotation is None:
+            return
         data = element_data(annotation)
         if "view_rotation" in changes:
             changes = rotated_about_center(
@@ -1674,14 +1720,32 @@ class MainWindow(QMainWindow):
 
     def change_element(self, page_id, element_id, changes):
         row = self._row_for_id(page_id)
-        if row is None or element_id not in {a.id for a in self.document.pages[row].annotations}:
+        if row is None:
             return
-        self.apply_document(update_element(self.document, page_id, element_id, **changes))
+        document = self.document
+        if element_id not in {a.id for a in document.pages[row].annotations}:
+            document = self._take_over_field(document, page_id, element_id)
+            if document is None:
+                return
+        # Taking a field over and changing it is one step to undo.
+        self.apply_document(update_element(document, page_id, element_id, **changes))
 
     def change_form_value(self, page_id, name, value):
         """A field was typed in, ticked or chosen: record it as an undoable change."""
         row = self._row_for_id(page_id)
         if row is None or self.closing:
+            return
+        from lmmt.editing.fields import ELEMENT_PREFIX, CHECKED
+        if name.startswith(ELEMENT_PREFIX):
+            element_id = name[len(ELEMENT_PREFIX):]
+            element = next((a for a in self.document.pages[row].annotations if a.id == element_id), None)
+            if element is None:
+                return
+            data = element_data(element)
+            if data["field_type"] == "check":
+                value = CHECKED if value not in ("", "/Off") else ""
+            if data.get("value", "") != value:
+                self.apply_document(update_element(self.document, page_id, element_id, value=value))
             return
         source_id = self.document.pages[row].source_id
         if self.document.form_values_for(source_id).get(name) == value:
@@ -1704,6 +1768,12 @@ class MainWindow(QMainWindow):
         row = self._row_for_id(page_id)
         if row is not None and element_id in {a.id for a in self.document.pages[row].annotations}:
             self.apply_document(delete_element(self.document, page_id, element_id))
+            return
+        canvas = self.scroll.canvases.get(page_id)
+        field = canvas.virtual_fields.get(element_id) if canvas is not None else None
+        if row is not None and field is not None:
+            from lmmt.editing.fields import hide_field
+            self.apply_document(hide_field(self.document, page_id, field["name"]))
 
 
     def edit_decorations(self):

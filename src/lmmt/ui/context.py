@@ -11,6 +11,7 @@ class ContextToolbar(QWidget):
     changed = Signal(object)
     tool_changed = Signal(str,object)
     delete_requested = Signal()
+    fields_mode_changed = Signal(bool)
 
     def __init__(self):
         super().__init__()
@@ -64,6 +65,19 @@ class ContextToolbar(QWidget):
         self.field_name.editingFinished.connect(self._field_name_changed)
         self.field_options.editingFinished.connect(self._field_options_changed)
         layout.addWidget(self.field_group)
+        self.fields_divider = self._divider(layout)
+        self.fields_toggle = QToolButton()
+        self.fields_toggle.setCheckable(True)
+        self.fields_toggle.setIcon(icon("text-cursor-input"))
+        self.fields_toggle.setIconSize(QSize(18,18))
+        self.fields_toggle.setText("Edit fields")
+        self.fields_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.fields_toggle.setToolTip("On: move, resize, rename or delete form fields. "
+                                      "Off: fill them in.")
+        self.fields_toggle.setAccessibleName("Edit fields")
+        self.fields_toggle.toggled.connect(
+            lambda on: None if self.loading else self.fields_mode_changed.emit(on))
+        layout.addWidget(self.fields_toggle)
         self.markup_controls = {}
         for tool in ("highlight","draw"):
             group,row = self._group()
@@ -103,13 +117,21 @@ class ContextToolbar(QWidget):
         self.opacity.valueChanged.connect(lambda value:self.emit_change(opacity=value/100))
         self.rotation.valueChanged.connect(lambda value:self.emit_change(view_rotation=value))
         self.refresh(None)
+        self.show_fields_toggle(False, False)
         self._name_controls()
+
+    def show_fields_toggle(self, visible, checked):
+        self.loading, was = True, self.loading
+        self.fields_toggle.setChecked(checked)
+        self.loading = was
+        self.fields_toggle.setVisible(visible)
+        self.fields_divider.setVisible(visible and self.field_group.isVisibleTo(self))
 
     def has_controls(self):
         """True while any editing control group is showing."""
         return any(group.isVisibleTo(self) for group in
                    (self.text_group, self.image_group, self.field_group,
-                    self.highlight_group, self.drawing_group))
+                    self.highlight_group, self.drawing_group, self.fields_toggle))
 
     def _name_controls(self):
         """Give every tooltip-labelled control the same screen-reader name."""

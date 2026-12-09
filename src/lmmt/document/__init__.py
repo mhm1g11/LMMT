@@ -41,8 +41,12 @@ class Page:
     id: str = field(default_factory=new_id)
     rotation: int = 0
     annotations: tuple[Annotation, ...] = ()
+    # Names of the source PDF's own form fields removed from this page: deleted, or taken
+    # over by an editable field element.
+    hidden_fields: tuple[str, ...] = ()
 
     def __post_init__(self):
+        object.__setattr__(self, "hidden_fields", tuple(str(n) for n in self.hidden_fields))
         if not self.id or not self.source_id:
             raise ValueError("Page and source IDs required")
         if type(self.source_page_index) is not int or self.source_page_index < 0:

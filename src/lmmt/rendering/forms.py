@@ -111,7 +111,15 @@ def _document_fields(path, stamp):
         return ()
     if "/AcroForm" not in reader.trailer["/Root"]:
         return tuple(() for _ in reader.pages)
-    return tuple(page_fields(page) for page in reader.pages)
+    pages = tuple(page_fields(page) for page in reader.pages)
+    # A field with several widgets (the same answer shown in more than one place) is
+    # marked shared: it can be filled, but not moved or renamed as one box.
+    from collections import Counter
+    counts = Counter(f["name"] for fields in pages for f in fields)
+    for fields in pages:
+        for f in fields:
+            f["shared"] = counts[f["name"]] > 1
+    return pages
 
 
 def form_fields(path, index):

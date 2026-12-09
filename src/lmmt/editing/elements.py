@@ -74,6 +74,8 @@ def element_data(annotation):
         options = data.get("options", [])
         if not isinstance(options, list) or not all(isinstance(o, str) and o for o in options):
             raise ValueError("Drop-down options must be text")
+        if not isinstance(data.get("value", ""), str):
+            raise ValueError("A field value must be text")
     else:
         if not isinstance(data.get("image_base64"), str):
             raise ValueError("Missing image snapshot")
