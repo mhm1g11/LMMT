@@ -88,8 +88,9 @@ def office_app_for(extension):
 
 def missing_message(extension):
     """What a Mac without LibreOffice needs to convert an Office file."""
-    return ("Converting Word, Excel and PowerPoint files needs LibreOffice, which is free: "
-            "download it from libreoffice.org, install it, then import the file again.")
+    return ("Converting Word, Excel and PowerPoint files needs LibreOffice, a free converter. "
+            "LMPT! can download it for you, or install it from libreoffice.org and import "
+            "the file again.")
 
 
 def convert(source, target_pdf, app):

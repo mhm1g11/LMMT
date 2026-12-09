@@ -1,4 +1,5 @@
 """Continuous document workspace with interactive PDF-coordinate editing."""
+import sys
 from collections import deque, OrderedDict
 from pathlib import Path
 
@@ -96,6 +97,8 @@ class MainWindow(QMainWindow):
         self.importing_quietly = False
         self.close_after_save = False
         self.autosave_task = None
+        self.converter_needed = []  # Office files waiting for the converter download.
+        self.converter_offered = False
         from lmmt.ui.recovery import AUTOSAVE_SECONDS
         self.autosave_timer = QTimer(self)
         self.autosave_timer.setInterval(AUTOSAVE_SECONDS*1000)
@@ -533,6 +536,8 @@ class MainWindow(QMainWindow):
             item.setText(f"{Path(path).name}  -  {label}")
             item.setData(Qt.ItemDataRole.UserRole+1, error)
             item.setToolTip(f"{path}\n{error}\nDouble-click for full details")
+            if "needs LibreOffice" in error and sys.platform == "darwin":
+                self.converter_needed.append((path, item))
         elif not self.closing and not isinstance(result, str):
             source, count, sizes, edits = result
             self.page_sizes.update({(source.id, i): tuple(map(float, size)) for i,size in enumerate(sizes)})
@@ -546,10 +551,87 @@ class MainWindow(QMainWindow):
         if self.pending and not self.closing:
             self._start_import()
         else:
+            if self.converter_needed and not self.converter_offered and not self.closing:
+                QTimer.singleShot(0, self.offer_converter)
             self._operation_progress()
             self.statusBar().showMessage(
                 f"{self.completed}/{self.total} imported  -  {self.failed} failed"
                 + ("  -  Double-click failed files for details" if self.failed else ""))
+
+    def offer_converter(self):
+        """Office files failed for lack of a converter: offer to fetch it, once a session."""
+        if self.converter_offered or not self.converter_needed or not self._can_ask_user():
+            return
+        self.converter_offered = True
+        from lmmt.conversion.converter_setup import APPROXIMATE_MB
+        count = len(self.converter_needed)
+        files = "file" if count == 1 else f"{count} files"
+        answer = QMessageBox.question(
+            self, "Download converter?",
+            f"To open Word, Excel and PowerPoint files, LMPT! needs a free converter "
+            f"(LibreOffice, about {APPROXIMATE_MB} MB). It is downloaded once and then works "
+            f"without asking.\n\nDownload it now and open the {files} again?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)
+        if answer == QMessageBox.StandardButton.Yes:
+            self.install_converter()
+
+    def install_converter(self):
+        from PySide6.QtWidgets import QProgressDialog
+        from lmmt.conversion.converter_setup import install, Cancelled
+        state = dict(done=0, total=0, cancel=False)
+        dialog = QProgressDialog("Preparing the converter...", "Cancel", 0, 100, self)
+        dialog.setWindowTitle("Download converter")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.canceled.connect(lambda: state.update(cancel=True))
+        timer = QTimer(dialog)
+
+        def show_progress():
+            if state["total"]:
+                dialog.setValue(min(99, round(state["done"]*100/state["total"])))
+                dialog.setLabelText(f"Downloading the converter... "
+                                    f"{state['done']//1048576} of {state['total']//1048576} MB")
+                if state["done"] >= state["total"]:
+                    dialog.setLabelText("Installing the converter...")
+        timer.timeout.connect(show_progress)
+        timer.start(200)
+
+        def work():
+            try:
+                install(lambda done, total: state.update(done=done, total=total),
+                        lambda: state["cancel"])
+            except Cancelled:
+                return "cancelled"
+            return "installed"
+
+        def finished(token, result, error):
+            timer.stop()
+            dialog.close()
+            dialog.deleteLater()
+            self._converter_task = None
+            if self.closing or result == "cancelled":
+                return
+            if error:
+                QMessageBox.warning(self, "Could not download the converter", error)
+                return
+            self.statusBar().showMessage("Converter installed. Opening the files again...")
+            retry, self.converter_needed = self.converter_needed, []
+            for path, item in retry:
+                row = self.sources.row(item)
+                if row >= 0:
+                    self.sources.takeItem(row)
+                    self.failed -= 1
+                    self.completed -= 1
+                    self.total -= 1
+            self.import_files([path for path, _ in retry])
+
+        task = Task("converter", work)
+        task.signals.done.connect(finished, Qt.ConnectionType.QueuedConnection)
+        self._converter_task = task
+        self.export_pool.start(task)
 
     def _ask_password(self, path, message):
         """Password typed for path, or None if the user cancels."""

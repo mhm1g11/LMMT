@@ -73,6 +73,9 @@ def find_libreoffice() -> str | None:
         # A Mac app bundle is not on PATH.
         candidates += [str(root / "LibreOffice.app/Contents/MacOS/soffice")
                        for root in macoffice.APPLICATIONS]
+        # The copy LMPT! downloads on request lives in its own folder.
+        from lmmt.conversion.converter_setup import installed_soffice
+        candidates.append(installed_soffice())
 
     for candidate in candidates:
         if candidate and Path(candidate).exists():

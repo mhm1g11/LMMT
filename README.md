@@ -64,7 +64,7 @@ python -m pip install -e ".[office]"
 python -m lmmt
 ```
 
-Converting Office documents uses the free [LibreOffice](https://www.libreoffice.org) when it is installed (on Windows, Microsoft Office also works). PDFs and images need neither. The internal Python package keeps the original `lmmt` name.
+Converting Office documents uses the free [LibreOffice](https://www.libreoffice.org). On a Mac without it, LMPT! offers to download it once with one click; on Windows, Microsoft Office also works. PDFs and images need neither. The internal Python package keeps the original `lmmt` name.
 
 ## Build and test
 
