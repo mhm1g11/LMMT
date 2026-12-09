@@ -13,6 +13,11 @@ part of the source page.
   Double-click an existing text box to edit its content. Its contextual toolbar
   provides font, point size, colour, bold, italic and alignment. Text wraps inside
   the box and clips if its box is too short; enlarge the box to reveal more lines.
+- **Fill in forms**: PDFs with fillable fields show them in pale blue. Click a text
+  field and type (Enter or clicking elsewhere confirms), click tick boxes and radio
+  buttons, and pick drop-down entries. Every change can be undone. Saving writes the
+  values into the PDF and keeps the fields fillable; the original file is unchanged.
+  Flat (scanned or printed) forms have no fields: use Add text to type onto them.
 - **Add signature**: import a PNG/JPG or choose a saved signature preview, then
   confirm. It is inserted and selected immediately. Imported signatures are saved
   locally for future sessions.

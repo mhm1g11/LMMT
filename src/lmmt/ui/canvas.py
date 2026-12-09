@@ -260,6 +260,7 @@ class PageCanvas(QGraphicsView):
     selection_mode_requested = Signal()
     selection_changed = Signal()
     changed = Signal(str, str, object)
+    form_changed = Signal(str, str, str)  # page id, field name, value
     insert_requested = Signal(str, float, float)
     delete_requested = Signal(str, str)
 
@@ -283,6 +284,8 @@ class PageCanvas(QGraphicsView):
         self.decoration_item = None
         self.find_layer = None
         self.find_state = ()
+        self.form_layer = None
+        self.form_values = {}
         self.editing_id = None
         self.editing_new = False
         self.text_map = ()
@@ -330,6 +333,7 @@ class PageCanvas(QGraphicsView):
         self.decorations = ()
         self.decoration_item = None
         self.find_layer = None
+        self.form_layer = None
         self.editing_id = None
 
     def setText(self, text):
@@ -346,7 +350,7 @@ class PageCanvas(QGraphicsView):
     def adjustSize(self):
         pass  # The rendered page sets an exact widget size inside the outer scroll area.
 
-    def set_page(self, image, geometry, page, text_map=()):
+    def set_page(self, image, geometry, page, text_map=(), fields=()):
         selected = self.selected_element_id() if self.page_id == page.id else None
         editing = self._suspend_editing() if self.page_id == page.id else None
         self.clear()
@@ -367,7 +371,19 @@ class PageCanvas(QGraphicsView):
         if selected in self.elements:
             self.elements[selected].setSelected(True)
         self.set_find(self.find_state)
+        if fields:
+            from lmmt.ui.forms import FormLayer
+            self.form_layer = FormLayer(geometry, fields)
+            self.form_layer.notifier.changed.connect(
+                lambda name, value, page_id=page.id: self.form_changed.emit(page_id, name, value))
+            self.scene().addItem(self.form_layer)
+            self.form_layer.set_values(self.form_values)
         self._resume_editing(editing)
+
+    def set_form_values(self, values):
+        self.form_values = values
+        if self.form_layer is not None:
+            self.form_layer.set_values(values)
 
     def refresh_elements(self, page):
         if self.page_id != page.id or self.geometry is None:
@@ -441,7 +457,8 @@ class PageCanvas(QGraphicsView):
             self.delete_requested.emit(self.page_id, element_id)
 
     def keyPressEvent(self, event):
-        if self.editing_id is not None:
+        from PySide6.QtWidgets import QGraphicsProxyWidget
+        if self.editing_id is not None or isinstance(self.scene().focusItem(), QGraphicsProxyWidget):
             super().keyPressEvent(event)  # Typing belongs to the text being edited.
             return
         if event.key() == Qt.Key.Key_Escape:

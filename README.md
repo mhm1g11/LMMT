@@ -24,6 +24,7 @@ Version 2.0 expands that idea into a visual PDF workspace. The new name, **Let M
 | Organise | Reorder source files and pages; rotate, duplicate, delete and extract pages; insert blank pages. |
 | View | Browse page thumbnails and scroll through the document with adjustable zoom. |
 | Add text | Insert editable text boxes with formatting and colour controls. |
+| Fill in forms | Type into fillable PDF fields, tick boxes, pick radio buttons and drop-down entries; the saved PDF stays fillable. |
 | Insert images | Place and resize PNG or JPEG images on any page. |
 | Sign | Insert signature images and reuse them from a local library. |
 | Highlight | Highlight selectable PDF text, or mark rectangular areas on scanned pages. |

@@ -22,6 +22,7 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
             writer = PdfWriter()
             stack.callback(writer.close)
             readers = {}
+            outputs, parents = [], {}
             for number, page in enumerate(pages):
                 if page.source_id not in readers:
                     stream = stack.enter_context(sources[page.source_id].pdf_path.open("rb"))
@@ -31,6 +32,10 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
                     readers[page.source_id] = reader
                 # add_page clones the dictionary for each occurrence, including duplicates.
                 output = writer.add_page(readers[page.source_id].pages[page.source_page_index])
+                outputs.append((output, page))
+                from lmmt.export.forms import restore_parents
+                restore_parents(writer, output,
+                                readers[page.source_id].pages[page.source_page_index], parents)
                 if page.annotations:
                     # Alpha and blend modes require PDF 1.4 or newer.
                     writer.pdf_header = max(writer.pdf_header, "%PDF-1.4")
@@ -53,6 +58,8 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
                     writer.pdf_header = max(writer.pdf_header, "%PDF-1.4")
                     from lmmt.export.overlay import embed_decorations
                     embed_decorations(output, decorations)
+            from lmmt.export.forms import rebuild_form
+            rebuild_form(writer, outputs, readers, document)
             if password is not None:
                 writer.encrypt(password, algorithm="AES-256")
             with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",

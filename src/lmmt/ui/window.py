@@ -566,6 +566,7 @@ class MainWindow(QMainWindow):
         canvas.selection_mode_requested.connect(lambda: self.set_edit_mode("select"))
         canvas.changed.connect(self.change_element)
         canvas.delete_requested.connect(self.remove_element)
+        canvas.form_changed.connect(self.change_form_value)
         canvas.selection_changed.connect(self._update_context)
         canvas.activated.connect(lambda: self._activate_canvas(page_id))
         return canvas
@@ -669,6 +670,7 @@ class MainWindow(QMainWindow):
                 self._start_render("preview", key)
                 return
             self.scroll.canvases[page.id].refresh_elements(page)
+            self.scroll.canvases[page.id].set_form_values(self.document.form_values_for(page.source_id))
             self.scroll.canvases[page.id].set_decorations(self.page_decorations.get(page.id, ()))
             self.scroll.canvases[page.id].mode = self.edit_mode
         visible = list(self._visible_rows())
@@ -729,7 +731,9 @@ class MainWindow(QMainWindow):
                 result.setDevicePixelRatio(dpr)
                 if kind == "preview":
                     from lmmt.rendering.pdfium import source_text
-                    return result, geometry, source_text(source.pdf_path, page.source_page_index)
+                    from lmmt.rendering.forms import form_fields
+                    return (result, geometry, source_text(source.pdf_path, page.source_page_index),
+                            form_fields(source.pdf_path, page.source_page_index))
                 return result
             finally:
                 image.close()
@@ -761,8 +765,10 @@ class MainWindow(QMainWindow):
             if error:
                 canvas.setText(f"Preview unavailable\n{error}")
             else:
-                bitmap, geometry, text_map = image
-                canvas.set_page(bitmap, geometry, self.document.pages[row], text_map)
+                bitmap, geometry, text_map, fields = image
+                page = self.document.pages[row]
+                canvas.form_values = self.document.form_values_for(page.source_id)
+                canvas.set_page(bitmap, geometry, page, text_map, fields)
                 canvas.set_find(self.finder.for_page(key[0]))
                 canvas.mode = self.edit_mode
                 canvas.setEnabled(True)
@@ -1424,6 +1430,28 @@ class MainWindow(QMainWindow):
         if row is None or element_id not in {a.id for a in self.document.pages[row].annotations}:
             return
         self.apply_document(update_element(self.document, page_id, element_id, **changes))
+
+    def change_form_value(self, page_id, name, value):
+        """A field was typed in, ticked or chosen: record it as an undoable change."""
+        row = self._row_for_id(page_id)
+        if row is None or self.closing:
+            return
+        source_id = self.document.pages[row].source_id
+        if self.document.form_values_for(source_id).get(name) == value:
+            return
+        from lmmt.rendering.forms import form_fields
+        source = next(s for s in self.document.sources if s.id == source_id)
+        page = self.document.pages[row]
+        original = next((f["value"] for f in form_fields(source.pdf_path, page.source_page_index)
+                         if f["name"] == name), None)
+        if name not in self.document.form_values_for(source_id) and original == value:
+            return  # Leaving a field unchanged is not an edit.
+        self.apply_document(self.document.set_form_value(source_id, name, value))
+        for canvas in self.scroll.canvases.values():
+            if canvas.page_id:
+                other = self._row_for_id(canvas.page_id)
+                if other is not None and self.document.pages[other].source_id == source_id:
+                    canvas.set_form_values(self.document.form_values_for(source_id))
 
     def remove_element(self, page_id, element_id):
         row = self._row_for_id(page_id)

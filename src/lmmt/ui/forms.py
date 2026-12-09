@@ -1,0 +1,175 @@
+"""Fillable PDF fields drawn over the page: type, tick and choose in place."""
+from PySide6.QtCore import QObject, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPen, QTransform
+from PySide6.QtWidgets import (QComboBox, QGraphicsObject, QGraphicsProxyWidget,
+                               QGraphicsRectItem, QLineEdit, QPlainTextEdit)
+
+FIELD_FILL = QColor(219, 233, 255)  # The familiar pale blue of fillable fields.
+FIELD_EDGE = QColor(120, 150, 200)
+
+
+class _Notifier(QObject):
+    changed = Signal(str, str)
+
+
+class MultilineField(QPlainTextEdit):
+    committed = Signal()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.committed.emit()
+
+
+class TickItem(QGraphicsObject):
+    """A tick box or one radio button; clicking sets the field's value."""
+
+    def __init__(self, field, layer, parent):
+        super().__init__(parent)
+        self.field, self.layer = field, layer
+        x0, y0, x1, y1 = field["rect"]
+        self.box = QRectF(0, 0, x1-x0, y1-y0)
+        self.setPos(x0, -y1)
+        self.value = field["value"]
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton if field["read_only"]
+                                     else Qt.MouseButton.LeftButton)
+        self.setToolTip(field["name"])
+
+    def checked(self):
+        return self.value == self.field["on"]
+
+    def set_value(self, value):
+        if value != self.value:
+            self.value = value
+            self.update()
+
+    def boundingRect(self):
+        return self.box
+
+    def paint(self, painter, option, widget=None):
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        painter.setPen(QPen(FIELD_EDGE, .8))
+        painter.setBrush(QBrush(FIELD_FILL))
+        side = min(self.box.width(), self.box.height())
+        square = QRectF(0, 0, side, side)
+        square.moveCenter(self.box.center())
+        radio = self.field["kind"] == "radio"
+        if radio:
+            painter.drawEllipse(square)
+        else:
+            painter.drawRect(square)
+        if not self.checked():
+            return
+        painter.setBrush(QColor("#1d1d1f"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        if radio:
+            dot = QRectF(square)
+            dot.setSize(dot.size()*.5)
+            dot.moveCenter(square.center())
+            painter.drawEllipse(dot)
+        else:
+            from PySide6.QtCore import QPointF
+            pen = QPen(QColor("#1d1d1f"), side*.14)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            s, o = side, square.topLeft()
+            painter.drawPolyline([o+QPointF(s*.22, s*.52), o+QPointF(s*.42, s*.72),
+                                  o+QPointF(s*.78, s*.28)])
+
+    def mousePressEvent(self, event):
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if not self.box.contains(event.pos()):
+            return
+        if self.field["kind"] == "radio":
+            value = self.field["on"]
+        else:
+            value = "/Off" if self.checked() else self.field["on"]
+        self.layer.notifier.changed.emit(self.field["name"], value)
+
+
+class FormLayer(QGraphicsRectItem):
+    """All fields of one page, in raw PDF units; values come from the Document."""
+
+    def __init__(self, geometry, fields):
+        super().__init__()
+        self.setPen(Qt.PenStyle.NoPen)
+        self.setTransform(QTransform(*geometry.scene_matrix()))
+        self.setZValue(-.5)  # Above the page picture, below added text, notes and images.
+        self.notifier = _Notifier()
+        self.items = []  # (field, item or widget)
+        for field in fields:
+            self.items.append((field, self._make(field)))
+
+    def _proxy(self, field, widget):
+        x0, y0, x1, y1 = field["rect"]
+        proxy = QGraphicsProxyWidget(self)
+        proxy.setWidget(widget)
+        widget.setToolTip(field["name"])
+        widget.setEnabled(not field["read_only"])
+        proxy.setGeometry(QRectF(x0, -y1, x1-x0, y1-y0))
+        proxy.setMinimumSize(1, 1)
+        widget.setMinimumSize(1, 1)
+        widget.resize(round(x1-x0), round(y1-y0))
+        return widget
+
+    def _style(self, widget, height):
+        font = QFont("Helvetica")
+        font.setPixelSize(max(5, min(14, round(height*.62))))
+        widget.setFont(font)
+        widget.setStyleSheet("background: rgb(219,233,255); color: #1d1d1f;"
+                             "border: 1px solid rgb(120,150,200); padding: 0 2px;")
+
+    def _make(self, field):
+        name, height = field["name"], field["rect"][3]-field["rect"][1]
+        changed = self.notifier.changed
+        if field["kind"] in ("check", "radio"):
+            return TickItem(field, self, self)
+        if field["kind"] == "choice":
+            combo = QComboBox()
+            for value, label in field["options"]:
+                combo.addItem(label, value)
+            self._style(combo, height)
+            combo.setStyleSheet("")
+            font = QFont("Helvetica")
+            font.setPixelSize(max(5, min(14, round(height*.6))))
+            combo.setFont(font)
+            combo.activated.connect(lambda index, c=combo: changed.emit(name, c.itemData(index)))
+            return self._proxy(field, combo)
+        if field["multiline"]:
+            edit = MultilineField()
+            self._style(edit, 16)
+            edit.committed.connect(lambda e=edit: changed.emit(name, e.toPlainText()))
+        else:
+            edit = QLineEdit()
+            self._style(edit, height)
+            if field["password"]:
+                edit.setEchoMode(QLineEdit.EchoMode.Password)
+            if field["max_length"]:
+                edit.setMaxLength(field["max_length"])
+            edit.editingFinished.connect(lambda e=edit: changed.emit(name, e.text()))
+        return self._proxy(field, edit)
+
+    def set_values(self, values):
+        """Show the Document's values, falling back to what the PDF itself holds."""
+        for field, item in self.items:
+            value = values.get(field["name"], field["value"])
+            if isinstance(item, TickItem):
+                item.set_value(value)
+            elif isinstance(item, QComboBox):
+                index = item.findData(value)
+                if index < 0 and value:
+                    item.addItem(value, value)
+                    index = item.count()-1
+                if index != item.currentIndex():
+                    item.setCurrentIndex(index)
+            elif isinstance(item, QLineEdit):
+                if item.text() != value:
+                    item.setText(value)
+            elif item.toPlainText() != value:
+                item.setPlainText(value)
+
+    def editing(self):
+        """True while a text field holds the keyboard."""
+        return any(not isinstance(item, TickItem) and item.hasFocus() for _, item in self.items)

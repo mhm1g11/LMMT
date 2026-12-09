@@ -100,14 +100,34 @@ class Watermark:
 
 
 @dataclass(frozen=True)
+class FormValue:
+    """The value typed or chosen for one fillable field of a source PDF.
+
+    Text and choice fields hold their text; tick boxes and radio buttons hold the PDF
+    state name, such as "/Yes" or "/Off". Values belong to the source, so duplicated
+    pages share them, as they would in any PDF viewer."""
+    source_id: str
+    name: str
+    value: str
+
+    def __post_init__(self):
+        if not self.source_id or not isinstance(self.name, str) or not self.name:
+            raise ValueError("Form values need a source and a field name")
+        if not isinstance(self.value, str):
+            raise ValueError("Form values are text")
+
+
+@dataclass(frozen=True)
 class Document:
     sources: tuple[SourceReference, ...] = ()
     pages: tuple[Page, ...] = ()
     id: str = field(default_factory=new_id)
     page_numbers: PageNumbers | None = None
     watermark: Watermark | None = None
+    form_values: tuple[FormValue, ...] = ()
 
     def __post_init__(self):
+        object.__setattr__(self, "form_values", tuple(self.form_values))
         object.__setattr__(self, "sources", tuple(self.sources))
         object.__setattr__(self, "pages", tuple(self.pages))
         source_ids = {s.id for s in self.sources}
@@ -117,6 +137,18 @@ class Document:
             raise ValueError("Page IDs must be unique")
         if any(p.source_id not in source_ids for p in self.pages):
             raise ValueError("Unknown source reference")
+        keys = [(v.source_id, v.name) for v in self.form_values]
+        if len(set(keys)) != len(keys):
+            raise ValueError("One value per form field")
+
+    def form_values_for(self, source_id):
+        return {v.name: v.value for v in self.form_values if v.source_id == source_id}
+
+    def set_form_value(self, source_id, name, value):
+        if source_id not in {s.id for s in self.sources}:
+            raise KeyError(source_id)
+        kept = tuple(v for v in self.form_values if (v.source_id, v.name) != (source_id, name))
+        return replace(self, form_values=kept + (FormValue(source_id, name, value),))
 
     def add_source(self, source: SourceReference, page_count: int):
         if type(page_count) is not int or page_count < 0:
@@ -174,6 +206,7 @@ class Document:
         return cls(id=data["id"],
                    page_numbers=PageNumbers(**numbers) if numbers else None,
                    watermark=Watermark(**watermark) if watermark else None,
+                   form_values=tuple(FormValue(**v) for v in data.get("form_values", ())),
                    sources=tuple(SourceReference(**s) for s in data["sources"]),
                    pages=tuple(Page(**{**p, "annotations": tuple(Annotation(**a)
                                for a in p["annotations"])}) for p in data["pages"]))
