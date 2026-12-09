@@ -26,7 +26,7 @@ class AboutDialog(QDialog):
         title.setWordWrap(True)
         header.addWidget(title, 1)
         layout.addLayout(header)
-        self.tagline = QLabel("<i>Built out of hatred for Adobe Acrobat, and with Qt for Python.</i>")
+        self.tagline = QLabel("<i>Built out of hatred for Adobe Acrobat.</i>")
         self.tagline.setWordWrap(True)
         layout.addWidget(self.tagline)
         self.licence = QLabel("© Mats Marquardt.\n" + COMPONENTS)
