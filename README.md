@@ -108,4 +108,4 @@ Found a bug or have an idea for a useful PDF tool? Open an [issue](https://githu
 
 ---
 
-Created by Mats Marquardt.
+Created by Mats Marquardt. Released under the [MIT licence](LICENSE).
