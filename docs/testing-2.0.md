@@ -4,6 +4,7 @@ Tick each item. Note anything odd with the file type and what you did.
 
 ## Both Mac and Windows
 
+- [ ] On a Mac, allow LMPT! to control Word, Excel and PowerPoint when asked. Note every pop-up you see.
 - [ ] Import a real PDF, a Word file, an Excel file and a photo. Reorder, rotate, delete, undo.
 - [ ] Add text, an image, a signature, a highlight and a drawing. Save and open the result
       in another PDF viewer.

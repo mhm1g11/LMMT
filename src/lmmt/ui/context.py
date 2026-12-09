@@ -62,7 +62,7 @@ class ContextToolbar(QWidget):
                 row.addWidget(mode)
                 controls["mode"] = mode
             else:
-                width = ValueSlider(.1,100,2," pt",step=.1,tooltip="Stroke width")
+                width = ValueSlider(.5,20,2," pt",step=.5,tooltip="Stroke width")
                 row.addWidget(self._symbol("minus","Stroke width"))
                 row.addWidget(width)
                 width.valueChanged.connect(lambda value:self.emit_markup_change("draw",stroke_width=value))
@@ -138,7 +138,7 @@ class ContextToolbar(QWidget):
         self.font = QFontComboBox()
         self.font.setFixedWidth(112)
         self.font.setToolTip("Font")
-        self.size = ValueSlider(1,512,12," pt",tooltip="Font size")
+        self.size = ValueSlider(6,72,12," pt",tooltip="Font size")
         self.colour = self._button("palette","Text colour")
         self.bold = self._button("bold","Bold")
         self.bold.setCheckable(True)

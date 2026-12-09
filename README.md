@@ -62,7 +62,7 @@ python -m pip install -e ".[office]"
 python -m lmmt
 ```
 
-Converting Office documents requires Microsoft Office (Windows) or LibreOffice. PDFs and images need neither. The internal Python package keeps the original `lmmt` name.
+Converting Office documents requires Microsoft Office or LibreOffice. PDFs and images need neither. The internal Python package keeps the original `lmmt` name.
 
 ## Build and test
 

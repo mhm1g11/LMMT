@@ -2,8 +2,11 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+from lmmt.conversion import macoffice
 
 SUPPORTED_EXTENSIONS = {
     ".pdf",
@@ -66,6 +69,10 @@ def find_libreoffice() -> str | None:
             r"C:\Program Files\LibreOffice\program\soffice.exe",
             r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
         ]
+    elif sys.platform == "darwin":
+        # A Mac app bundle is not on PATH.
+        candidates += [str(root / "LibreOffice.app/Contents/MacOS/soffice")
+                       for root in macoffice.APPLICATIONS]
 
     for candidate in candidates:
         if candidate and Path(candidate).exists():
@@ -129,6 +136,16 @@ def convert_with_libreoffice(
             str(produced),
             str(target_pdf),
         )
+
+
+def _libreoffice_succeeds(source: Path, target_pdf: Path) -> bool:
+    if not find_libreoffice():
+        return False
+    try:
+        convert_with_libreoffice(source, target_pdf)
+    except Exception:
+        return False
+    return True
 
 
 # ============================================================
@@ -310,6 +327,7 @@ def convert_powerpoint_with_office(
         powerpoint = win32.DispatchEx(
             "PowerPoint.Application"
         )
+        powerpoint.AutomationSecurity = 3  # Disable macros in imported documents.
 
         presentation = (
             powerpoint.Presentations.Open(
@@ -471,6 +489,29 @@ def convert_to_pdf(
 
                 office_error = exc
 
+        # On a Mac, LibreOffice converts silently; Office asks for permissions,
+        # so it is used only without LibreOffice or when LibreOffice fails.
+        elif sys.platform == "darwin" and not _libreoffice_succeeds(source, target_pdf):
+
+            target_pdf.unlink(missing_ok=True)
+            app = macoffice.office_app_for(ext)
+
+            if app:
+
+                try:
+
+                    macoffice.convert(source, target_pdf, app)
+
+                    return
+
+                except Exception as exc:
+
+                    office_error = exc
+
+        elif sys.platform == "darwin":
+
+            return  # LibreOffice already produced the PDF.
+
         target_pdf.unlink(missing_ok=True)  # A failed export may leave a partial PDF.
 
         # If Microsoft Office fails,
@@ -495,6 +536,9 @@ def convert_to_pdf(
                     f"LibreOffice error:\n"
                     f"{lo_exc}"
                 ) from lo_exc
+
+            if sys.platform == "darwin" and not find_libreoffice():
+                raise RuntimeError(macoffice.missing_message(ext)) from lo_exc
 
             raise
 
