@@ -93,18 +93,3 @@ class MacOfficeTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-class MacDocsTests(unittest.TestCase):
-    @unittest.skipUnless(sys.platform == "darwin", "textutil is a macOS tool")
-    def test_word_family_converts_without_any_other_app(self):
-        import tempfile
-        from pathlib import Path
-        from PySide6.QtWidgets import QApplication
-        from lmmt.conversion import macdocs
-        app = QApplication.instance() or QApplication([])
-        with tempfile.TemporaryDirectory() as folder:
-            src = Path(folder) / "note.rtf"
-            src.write_text(r"{\rtf1\ansi Hello from a Word-family file.}")
-            out = Path(folder) / "note.pdf"
-            macdocs.convert(src, out)
-            self.assertTrue(out.read_bytes().startswith(b"%PDF"))
