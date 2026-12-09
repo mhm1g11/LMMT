@@ -132,6 +132,41 @@ class NotesAndSearchTests(unittest.TestCase):
                 w.close()
                 self.wait(lambda: w.cleaned)
 
+    def test_ctrl_scroll_zooms_and_plain_scroll_does_not(self):
+        from PySide6.QtCore import QPoint, QPointF
+        from PySide6.QtGui import QWheelEvent
+
+        def wheel(w, delta, modifiers):
+            point = QPointF(w.scroll.viewport().rect().center())
+            event = QWheelEvent(point, w.scroll.viewport().mapToGlobal(point), QPoint(0, 0),
+                                QPoint(0, delta), Qt.MouseButton.NoButton, modifiers,
+                                Qt.ScrollPhase.NoScrollPhase, False)
+            QApplication.sendEvent(w.scroll.viewport(), event)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "text.pdf"
+            write_text_pdf(path)
+            w = MainWindow()
+            w.show()
+            try:
+                w.import_files([str(path)])
+                self.wait(lambda: w.preview_key is not None and w.preview.isEnabled())
+                self.assertEqual(w.zoom.currentText(), "Fit page")
+                wheel(w, 120, Qt.KeyboardModifier.NoModifier)
+                self.assertEqual(w.zoom.currentText(), "Fit page")
+                wheel(w, 120, Qt.KeyboardModifier.ControlModifier)
+                self.assertEqual(w.zoom.currentText(), "100%")
+                wheel(w, 120, Qt.KeyboardModifier.ControlModifier)
+                self.assertEqual(w.zoom.currentText(), "125%")
+                wheel(w, -120, Qt.KeyboardModifier.ControlModifier)
+                self.assertEqual(w.zoom.currentText(), "100%")
+                for _ in range(3):  # Smooth trackpad deltas add up to one step.
+                    wheel(w, 40, Qt.KeyboardModifier.ControlModifier)
+                self.assertEqual(w.zoom.currentText(), "125%")
+            finally:
+                w.close()
+                self.wait(lambda: w.cleaned)
+
     def test_system_opened_pdf_starts_with_the_import_pane_collapsed(self):
         w = MainWindow()
         w.show()

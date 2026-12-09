@@ -192,6 +192,7 @@ class MainWindow(QMainWindow):
         self.empty_preview.setText("")
         self.empty_preview.hide()
         self.scroll.visible_page.connect(self._visible_page_changed)
+        self.scroll.zoom_step.connect(self._wheel_zoom)
         layout.addWidget(self.scroll)
         self.splitter.addWidget(right)
         self.splitter.setSizes([250, 140, 840])
@@ -342,6 +343,11 @@ class MainWindow(QMainWindow):
                        (len(areas)-1 if current is None else (current+step) % len(areas))]
         target.setFocus(Qt.FocusReason.ShortcutFocusReason)
         self.statusBar().showMessage(target.accessibleName() or "Tools")
+
+    def _wheel_zoom(self, steps):
+        if self.document.pages:
+            for _ in range(abs(steps)):
+                self.step_zoom(1 if steps > 0 else -1)
 
     def step_zoom(self, step):
         index = self.zoom.currentIndex()

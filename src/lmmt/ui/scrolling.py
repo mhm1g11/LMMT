@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QScrollArea, QWidget, QLabel
 
 class DocumentScroll(QScrollArea):
     visible_page = Signal(int)
+    zoom_step = Signal(int)
 
     def __init__(self, factory):
         super().__init__()
@@ -29,6 +30,7 @@ class DocumentScroll(QScrollArea):
         self._index = {}
         self._view = None
         self.body_width = 0
+        self._wheel = 0
         self.verticalScrollBar().valueChanged.connect(self._scrolled)
 
     def configure(self, pages, sizes, zoom):
@@ -111,6 +113,20 @@ class DocumentScroll(QScrollArea):
                 self.slots.pop(page_id).deleteLater()
         for page_id in wanted:
             self._ensure_slot(page_id)
+
+    def wheelEvent(self, event):
+        """Ctrl+scroll (Cmd+scroll on a Mac) zooms; plain scrolling moves through the pages."""
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            # One step per wheel notch; smooth trackpad deltas add up to the same notch.
+            self._wheel += event.angleDelta().y()
+            steps = int(self._wheel/120)
+            self._wheel -= steps*120
+            if steps:
+                self.zoom_step.emit(steps)
+            event.accept()
+            return
+        self._wheel = 0
+        super().wheelEvent(event)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
