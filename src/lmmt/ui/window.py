@@ -839,13 +839,11 @@ class MainWindow(QMainWindow):
         """Save, discard or keep working. True when the window may close now."""
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle("Unsaved changes")
-        box.setText("Save your changes before closing?")
-        box.setInformativeText(
-            "The saved PDF opens anywhere. When you open it again in LMPT!, your text, "
-            "post-its, pictures, signatures and drawings can still be edited.")
-        save = box.addButton("Save PDF...", QMessageBox.ButtonRole.AcceptRole)
-        discard = box.addButton("Don't save", QMessageBox.ButtonRole.DestructiveRole)
+        box.setWindowTitle("Save changes?")
+        box.setText("Do you want to save your changes?")
+        box.setInformativeText("If you don't save, your changes will be lost.")
+        save = box.addButton("Save...", QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton("Don't Save", QMessageBox.ButtonRole.DestructiveRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(save)
         box.exec()
@@ -900,8 +898,8 @@ class MainWindow(QMainWindow):
         newest = found[0]
         answer = QMessageBox.question(
             self, "Restore unsaved work?",
-            f"LMPT! closed before your work was saved. An automatic copy from "
-            f"{describe(newest)} is available.\n\nOpen it now?",
+            f"LMPT! closed unexpectedly last time. Your unsaved work from "
+            f"{describe(newest)} was kept.\n\nDo you want to open it?",
             QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Discard,
             QMessageBox.StandardButton.Open)
         if answer == QMessageBox.StandardButton.Open:
