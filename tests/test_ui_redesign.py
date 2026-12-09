@@ -139,13 +139,10 @@ class RedesignTests(unittest.TestCase):
     def test_text_context_styles_history_and_cancel(self):
         w = self.w
         expected = w._visible_page_rect().center()
-        properties = dict(text="Immediate text", font="Arial", size=18,
-                          color="#123456", align="center", bold=False, italic=False)
-        with patch("lmmt.ui.window.TextDialog") as dialog:
-            dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
-            dialog.return_value.properties.return_value = properties
-            w.set_edit_mode("text")
+        w.set_edit_mode("text")  # Inserted at once and ready to type into; no dialog.
         element = w.document.pages[0].annotations[0]
+        self.assertEqual(element_data(element)["text"], "Text")
+        self.assertIsNotNone(w.preview.elements[element.id].editor)
         self.assert_centered(element, expected)
         self.assertEqual(w.preview.selected_element_id(), element.id)
         self.assertTrue(w.context.text_group.isVisible())
@@ -158,12 +155,15 @@ class RedesignTests(unittest.TestCase):
         self.assertFalse(element_data(w.document.pages[0].annotations[0])["italic"])
         w.redo()
         self.assertTrue(element_data(w.document.pages[0].annotations[0])["italic"])
+        # A new box left empty is taken away again, so abandoning it adds nothing.
         before = w.document
-        with patch("lmmt.ui.window.TextDialog") as dialog:
-            dialog.return_value.exec.return_value = QDialog.DialogCode.Rejected
-            w.set_edit_mode("text")
-        self.assertEqual(w.document, before)
+        w.set_edit_mode("text")
         self.assertEqual(w.edit_mode, "select")
+        new = w.document.pages[0].annotations[-1]
+        w.preview.elements[new.id].editor.document().setPlainText("")
+        w.preview.finish_editing()
+        self.wait(lambda: w.document == before)
+        self.assertEqual(w.document, before)
 
     def test_image_context_opacity_rotation_and_focus_sensitive_delete(self):
         w = self.w

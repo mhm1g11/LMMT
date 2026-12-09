@@ -1,63 +1,34 @@
 """Interactive PDF-coordinate overlay; the base page remains a cached raster preview."""
 import base64
 from lmmt.branding import ACCENT
-from PySide6.QtCore import Qt, QRectF, Signal, Slot
-from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QImage, QFont, QPainterPathStroker
+from PySide6.QtCore import Qt, QRectF, QEvent, Signal, Slot
+from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QImage, QPainterPathStroker, QTextCursor
 from PySide6.QtWidgets import (
-    QGraphicsView, QGraphicsScene, QGraphicsObject, QGraphicsItem, QDialog,
-    QVBoxLayout, QHBoxLayout, QTextEdit, QFontComboBox, QDoubleSpinBox, QComboBox,
-    QPushButton, QColorDialog, QDialogButtonBox, QGraphicsPathItem,
+    QGraphicsView, QGraphicsScene, QGraphicsObject, QGraphicsItem, QGraphicsPathItem,
+    QGraphicsTextItem,
 )
 from lmmt.editing.elements import element_data
 from lmmt.editing.painting import (paint_element, text_document, markup_path, paint_order,
-                                   paint_decorations)
+                                   paint_decorations, NOTE_PADDING)
 from lmmt.editing.markup import highlight_from_quads, selected_text_quads, ink_from_points
 
 
-class TextDialog(QDialog):
-    def __init__(self, data, parent=None, title="Text"):
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        self.resize(420, 270)
-        self.color = data["color"]
-        self.bold_value = data.get("bold", False)
-        self.italic_value = data.get("italic", False)
-        layout = QVBoxLayout(self)
-        controls = QHBoxLayout()
-        self.family = QFontComboBox()
-        self.family.setCurrentFont(QFont(data["font"]))
-        self.size_box = QDoubleSpinBox()
-        self.size_box.setRange(1, 512)
-        self.size_box.setValue(data["size"])
-        self.size_box.setSuffix(" pt")
-        self.alignment = QComboBox()
-        self.alignment.addItems(["left", "center", "right"])
-        self.alignment.setCurrentText(data["align"])
-        self.color_button = QPushButton("Colour")
-        self.color_button.clicked.connect(self.choose_color)
-        for widget in (self.family, self.size_box, self.alignment, self.color_button):
-            controls.addWidget(widget)
-        layout.addLayout(controls)
-        self.text = QTextEdit()
-        self.text.setAcceptRichText(False)
-        self.text.setStyleSheet("QTextEdit { background: white; color: black; }")
-        self.text.setTextColor(QColor(self.color))
-        self.text.setPlainText(data["text"])
-        layout.addWidget(self.text)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+class TextEditor(QGraphicsTextItem):
+    """In-place editor laid over a text box or post-it; ends on Esc, Ctrl+Enter or focus loss."""
+    finished = Signal()
 
-    def choose_color(self):
-        color = QColorDialog.getColor(QColor(self.color), self, "Text colour")
-        if color.isValid():
-            self.color = color.name()
+    def keyPressEvent(self, event):
+        ctrl_enter = (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                      and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if event.key() == Qt.Key.Key_Escape or ctrl_enter:
+            event.accept()
+            self.finished.emit()
+            return
+        super().keyPressEvent(event)
 
-    def properties(self):
-        return dict(text=self.text.toPlainText(), font=self.family.currentFont().family(),
-                    size=self.size_box.value(), color=self.color, align=self.alignment.currentText(),
-                    bold=self.bold_value, italic=self.italic_value)
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.finished.emit()
 
 
 class ElementItem(QGraphicsObject):
@@ -79,13 +50,53 @@ class ElementItem(QGraphicsObject):
         self.setAcceptHoverEvents(True)
         self.resizing = False
         self.before = None
+        self.editor = None
+
+    def begin_edit(self, text=None, select_all=False, position=None):
+        """Type straight into the box: the shared document keeps the exact page layout."""
+        if self.annotation.kind != "text" or self.editor is not None:
+            return
+        data = dict(self.data, text=self.data["text"] if text is None else text)
+        padding = NOTE_PADDING if "fill" in data else 0
+        editor = TextEditor(self)
+        editor.setDocument(text_document(data))
+        editor.setDefaultTextColor(QColor(data["color"]))
+        editor.setScale(1/64)
+        editor.setPos(padding, padding)
+        editor.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
+        editor.finished.connect(self.canvas.finish_editing)
+        self.editor = editor
+        cursor = editor.textCursor()
+        if select_all:
+            cursor.select(QTextCursor.SelectionType.Document)
+        else:
+            cursor.setPosition(min(len(data["text"]) if position is None else position,
+                                   len(data["text"])))
+        editor.setTextCursor(cursor)
+        editor.setFocus()
+        self.update()
+
+    def end_edit(self):
+        """Remove the editor, returning its text and the height the text needs."""
+        editor, self.editor = self.editor, None
+        text = editor.toPlainText()
+        padding = NOTE_PADDING if "fill" in self.data else 0
+        needed = editor.document().size().height()/64+2*padding
+        editor.finished.disconnect()
+        editor.clearFocus()
+        editor.setParentItem(None)
+        if self.scene() is not None:
+            self.scene().removeItem(editor)
+        self.update()
+        return text, needed
 
     def boundingRect(self):
         margin = max(2, 3/max(.05,self.canvas.transform().m11())) if self.annotation.kind == "ink" else 2
         return QRectF(0, 0, self.data["width"], self.data["height"]).adjusted(-margin,-margin,margin,margin)
 
     def paint(self, painter, option, widget=None):
-        paint_element(painter, self.annotation.kind, self.data, self.document, self.image)
+        paint_element(painter, self.annotation.kind, self.data, self.document, self.image,
+                      text=self.editor is None)
         if self.isSelected():
             pen = QPen(QColor(ACCENT))
             pen.setCosmetic(True)
@@ -132,7 +143,7 @@ class ElementItem(QGraphicsObject):
                 height = width / ratio
             self.data["width"], self.data["height"] = width, height
             if self.document:
-                self.document.setTextWidth(width * 64)
+                self.document.setTextWidth(max(1, width-2*(NOTE_PADDING if "fill" in self.data else 0)) * 64)
             self.update()
             event.accept()
         else:
@@ -153,8 +164,8 @@ class ElementItem(QGraphicsObject):
     def mouseDoubleClickEvent(self, event):
         if self.annotation.kind == "text":
             from PySide6.QtCore import QTimer
-            page_id, element_id, data = self.canvas.page_id, self.annotation.id, dict(self.data)
-            QTimer.singleShot(0, lambda: self.canvas.edit_text(page_id, element_id, data))
+            element_id = self.annotation.id
+            QTimer.singleShot(0, lambda: self.canvas.start_editing(element_id))
             event.accept()
         else:
             super().mouseDoubleClickEvent(event)
@@ -196,6 +207,15 @@ class PageCanvas(QGraphicsView):
     def wheelEvent(self, event):
         event.ignore()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.EnabledChange and self.isEnabled() and self.editing_id:
+            # The page was redrawn and re-enabled while typing: take the keyboard back.
+            item = self.elements.get(self.editing_id)
+            if item is not None and item.editor is not None:
+                self.setFocus()
+                item.editor.setFocus()
+
     def focusInEvent(self, event):
         self.activated.emit()
         super().focusInEvent(event)
@@ -228,6 +248,8 @@ class PageCanvas(QGraphicsView):
         self.decoration_item = None
         self.find_layer = None
         self.find_state = ()
+        self.editing_id = None
+        self.editing_new = False
         self.text_map = ()
         self.markup_settings = {
             "highlight": dict(color="#ffe066", opacity=.4, mode="text"),
@@ -249,7 +271,18 @@ class PageCanvas(QGraphicsView):
         self.scene().blockSignals(False)
         super().showEvent(event)
 
+    def _drop_editors(self):
+        """Detach open editors before their items go, so no focus-out commits half-built state."""
+        for item in self.elements.values():
+            if item.editor is not None:
+                try:
+                    item.editor.finished.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
+                item.editor = None
+
     def clear(self):
+        self._drop_editors()
         self.cancel_gesture()
         self.text_map = ()
         self.scene().clear()
@@ -262,6 +295,7 @@ class PageCanvas(QGraphicsView):
         self.decorations = ()
         self.decoration_item = None
         self.find_layer = None
+        self.editing_id = None
 
     def setText(self, text):
         self.clear()
@@ -279,6 +313,7 @@ class PageCanvas(QGraphicsView):
 
     def set_page(self, image, geometry, page, text_map=()):
         selected = self.selected_element_id() if self.page_id == page.id else None
+        editing = self._suspend_editing() if self.page_id == page.id else None
         self.clear()
         self.page_id = page.id
         self.geometry = geometry
@@ -297,6 +332,7 @@ class PageCanvas(QGraphicsView):
         if selected in self.elements:
             self.elements[selected].setSelected(True)
         self.set_find(self.find_state)
+        self._resume_editing(editing)
 
     def refresh_elements(self, page):
         if self.page_id != page.id or self.geometry is None:
@@ -304,6 +340,8 @@ class PageCanvas(QGraphicsView):
         if self.annotation_state == page.annotations:
             return
         selected = self.selected_element_id()
+        editing = self._suspend_editing()
+        self._drop_editors()
         if self.overlay is not None:
             self.scene().removeItem(self.overlay)
         from PySide6.QtWidgets import QGraphicsRectItem
@@ -320,6 +358,7 @@ class PageCanvas(QGraphicsView):
             self.elements[annotation.id] = item
             item.setSelected(annotation.id == selected)
         self.annotation_state = page.annotations
+        self._resume_editing(editing)
 
     def set_find(self, highlights):
         """Mark search matches: ((rects, is_current), ...) in unrotated PDF coordinates."""
@@ -367,6 +406,9 @@ class PageCanvas(QGraphicsView):
             self.delete_requested.emit(self.page_id, element_id)
 
     def keyPressEvent(self, event):
+        if self.editing_id is not None:
+            super().keyPressEvent(event)  # Typing belongs to the text being edited.
+            return
         if event.key() == Qt.Key.Key_Escape:
             self.cancel_gesture()
             self.selection_mode_requested.emit()
@@ -419,10 +461,57 @@ class PageCanvas(QGraphicsView):
                 return
         super().mousePressEvent(event)
 
-    def edit_text(self, page_id, element_id, data):
-        dialog = TextDialog(data, self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.changed.emit(page_id, element_id, dialog.properties())
+    def start_editing(self, element_id, new=False, select_all=False):
+        """Edit a text box or post-it in place. A new element left empty is removed again."""
+        item = self.elements.get(element_id)
+        if item is None or item.annotation.kind != "text":
+            return
+        self.finish_editing()
+        self.editing_id, self.editing_new = element_id, new
+        self.scene().clearSelection()
+        item.setSelected(True)
+        self.setFocus()
+        item.begin_edit(select_all=select_all)
+
+    def finish_editing(self):
+        item = self.elements.get(self.editing_id)
+        if item is None or item.editor is None:
+            self.editing_id = None
+            return
+        page_id, element_id, new = self.page_id, self.editing_id, self.editing_new
+        self.editing_id = None
+        text, needed = item.end_edit()
+        if new and not text.strip():
+            changes = None  # Nothing was typed: take the empty box away again.
+        else:
+            changes = {}
+            if text != item.data["text"]:
+                changes["text"] = text
+            if needed > item.data["height"]+.5:
+                changes["height"] = needed  # Grow the box so the text always fits.
+        from PySide6.QtCore import QTimer
+        if changes is None:
+            QTimer.singleShot(0, lambda: self.delete_requested.emit(page_id, element_id))
+        elif changes:
+            QTimer.singleShot(0, lambda: self.changed.emit(page_id, element_id, changes))
+
+    def _suspend_editing(self):
+        """Note an open editor before the scene is rebuilt, so typing is not lost."""
+        item = self.elements.get(self.editing_id)
+        if item is None or item.editor is None:
+            return None
+        return (self.editing_id, self.editing_new, item.editor.toPlainText(),
+                item.editor.textCursor().position())
+
+    def _resume_editing(self, state):
+        if state is None:
+            return
+        element_id, new, text, position = state
+        item = self.elements.get(element_id)
+        if item is None:
+            return
+        self.editing_id, self.editing_new = element_id, new
+        item.begin_edit(text=text, position=position)
 
 
     def cancel_gesture(self):

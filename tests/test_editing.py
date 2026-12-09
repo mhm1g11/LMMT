@@ -27,7 +27,7 @@ from lmmt.history import History
 from lmmt.export.pdf import export_pdf
 from lmmt.rendering.pdfium import render_page, page_geometry
 from lmmt.editing.composite import composite_image
-from lmmt.ui.canvas import PageCanvas, TextDialog
+from lmmt.ui.canvas import PageCanvas
 
 
 def text(x=30, y=250, **kwargs):
@@ -234,10 +234,12 @@ class QtEditingTests(unittest.TestCase):
         self.app.processEvents()
         self.assertGreater(item.data["width"], before_width)
         self.assertEqual(len(changes), 2)
-        with patch("lmmt.ui.canvas.TextDialog") as dialog:
-            dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
-            dialog.return_value.properties.return_value = {"text": "Updated"}
-            canvas.edit_text(doc.pages[0].id, annotation.id, item.data)
+        # Double-clicking edits in place; finishing commits only what changed.
+        canvas.start_editing(annotation.id)
+        item.editor.document().setPlainText("Updated")
+        canvas.finish_editing()
+        self.app.processEvents()
+        self.assertIsNone(item.editor)
         self.assertEqual(changes[-1][2], {"text": "Updated"})
         # Replacing the base bitmap for a zoom change preserves selected overlay identity.
         canvas.set_page(image, geometry, doc.pages[0])
@@ -246,17 +248,7 @@ class QtEditingTests(unittest.TestCase):
         self.assertEqual(deletes, [(doc.pages[0].id, annotation.id)])
         canvas.close()
 
-    def test_text_properties_dialog_and_proportional_image_resize(self):
-        data = element_data(text())
-        dialog = TextDialog(data)
-        dialog.text.setPlainText("Edited text")
-        dialog.size_box.setValue(19.5)
-        dialog.alignment.setCurrentText("right")
-        dialog.color = "#123456"
-        props = dialog.properties()
-        self.assertEqual((props["text"], props["size"], props["align"], props["color"]),
-                         ("Edited text", 19.5, "right", "#123456"))
-        dialog.close()
+    def test_proportional_image_resize(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "image.png"
             Image.new("RGBA", (60, 20), (10, 20, 30, 128)).save(path)
