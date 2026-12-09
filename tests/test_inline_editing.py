@@ -74,6 +74,24 @@ class InlineEditingTests(unittest.TestCase):
         QTest.keyClick(w.preview.viewport(), Qt.Key.Key_Escape)
         self.wait(lambda: element_data(self.annotation())["text"] == "Hello there")
 
+    def test_losing_focus_for_other_reasons_keeps_the_new_post_it_open(self):
+        from PySide6.QtGui import QFocusEvent
+        w = self.w
+        w.set_edit_mode("note")
+        self.wait(lambda: w.preview.isEnabled())
+        editor = self.editor()
+        for reason in (Qt.FocusReason.OtherFocusReason, Qt.FocusReason.PopupFocusReason,
+                       Qt.FocusReason.ActiveWindowFocusReason):
+            editor.focusOutEvent(QFocusEvent(QFocusEvent.Type.FocusOut, reason))
+        self.wait(lambda: False if False else True)
+        self.app.processEvents()
+        self.assertEqual(len(w.document.pages[0].annotations), 1)
+        self.assertIs(self.editor(), editor)
+        # Clicking elsewhere is deliberate and ends it (an empty new note is removed).
+        before = w.document
+        editor.focusOutEvent(QFocusEvent(QFocusEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))
+        self.wait(lambda: len(w.document.pages[0].annotations) == 0)
+
     def test_an_untouched_new_post_it_disappears_again(self):
         w = self.w
         before = w.document

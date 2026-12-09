@@ -26,9 +26,15 @@ class TextEditor(QGraphicsTextItem):
             return
         super().keyPressEvent(event)
 
+    # Only a deliberate move ends editing. Focus also drops for reasons the user did not
+    # choose (the page being redrawn, a window or menu appearing); the box must stay open.
+    DELIBERATE = (Qt.FocusReason.MouseFocusReason, Qt.FocusReason.TabFocusReason,
+                  Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason)
+
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
-        self.finished.emit()
+        if event.reason() in self.DELIBERATE:
+            self.finished.emit()
 
 
 class ElementItem(QGraphicsObject):
