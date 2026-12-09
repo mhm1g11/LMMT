@@ -161,7 +161,7 @@ class RedesignTests(unittest.TestCase):
         self.assertEqual(w.edit_mode, "select")
         new = w.document.pages[0].annotations[-1]
         w.preview.elements[new.id].editor.document().setPlainText("")
-        w.preview.finish_editing()
+        w.preview.finish_editing(cancelled=True)
         self.wait(lambda: w.document == before)
         self.assertEqual(w.document, before)
 

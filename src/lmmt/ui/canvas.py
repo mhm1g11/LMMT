@@ -15,7 +15,7 @@ from lmmt.editing.markup import highlight_from_quads, selected_text_quads, ink_f
 
 class TextEditor(QGraphicsTextItem):
     """In-place editor laid over a text box or post-it; ends on Esc, Ctrl+Enter or focus loss."""
-    finished = Signal()
+    finished = Signal(bool)  # True when the user cancelled with Esc.
     cover = QRectF()  # The whole box in this item's units, so a click anywhere on it lands here.
 
     def boundingRect(self):
@@ -32,7 +32,7 @@ class TextEditor(QGraphicsTextItem):
                       and event.modifiers() & Qt.KeyboardModifier.ControlModifier)
         if event.key() == Qt.Key.Key_Escape or ctrl_enter:
             event.accept()
-            self.finished.emit()
+            self.finished.emit(event.key() == Qt.Key.Key_Escape)
             return
         super().keyPressEvent(event)
 
@@ -44,7 +44,7 @@ class TextEditor(QGraphicsTextItem):
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
         if event.reason() in self.DELIBERATE:
-            self.finished.emit()
+            self.finished.emit(False)
 
 
 class ElementItem(QGraphicsObject):
@@ -508,7 +508,9 @@ class PageCanvas(QGraphicsView):
         self.setFocus()
         item.begin_edit(select_all=select_all)
 
-    def finish_editing(self):
+    def finish_editing(self, cancelled=False):
+        """Close the editor. Only Esc on a new, untouched box takes it away again; any other
+        way out keeps the box, so a note can never vanish on its own."""
         item = self.elements.get(self.editing_id)
         if item is None or item.editor is None:
             self.editing_id = None
@@ -516,7 +518,7 @@ class PageCanvas(QGraphicsView):
         page_id, element_id, new = self.page_id, self.editing_id, self.editing_new
         self.editing_id = None
         text, needed = item.end_edit()
-        if new and not text.strip():
+        if new and cancelled and not text.strip():
             changes = None  # Nothing was typed: take the empty box away again.
         else:
             changes = {}

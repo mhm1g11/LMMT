@@ -87,10 +87,11 @@ class InlineEditingTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(len(w.document.pages[0].annotations), 1)
         self.assertIs(self.editor(), editor)
-        # Clicking elsewhere is deliberate and ends it (an empty new note is removed).
-        before = w.document
+        # Clicking elsewhere ends editing but keeps the (empty) note.
         editor.focusOutEvent(QFocusEvent(QFocusEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))
-        self.wait(lambda: len(w.document.pages[0].annotations) == 0)
+        self.wait(lambda: self.editor() is None)
+        self.app.processEvents()
+        self.assertEqual(len(w.document.pages[0].annotations), 1)
 
     def test_clicking_on_the_empty_paper_keeps_editing_and_places_the_cursor(self):
         w = self.w
@@ -108,11 +109,17 @@ class InlineEditingTests(unittest.TestCase):
         QTest.keyClicks(w.preview.viewport(), "typed after clicking")
         self.assertEqual(self.editor().toPlainText(), "typed after clicking")
 
-    def test_an_untouched_new_post_it_disappears_again(self):
+    def test_esc_on_an_untouched_new_post_it_takes_it_away_again(self):
         w = self.w
         before = w.document
         w.set_edit_mode("note")
         w.preview.finish_editing()
+        self.app.processEvents()
+        self.assertEqual(len(w.document.pages[0].annotations), 1)
+        before = w.document
+        w.set_edit_mode("note")
+        self.wait(lambda: self.editor() is not None)
+        QTest.keyClick(w.preview.viewport(), Qt.Key.Key_Escape)
         self.wait(lambda: w.document == before)
 
     def test_typing_keys_and_delete_do_not_remove_the_box(self):
