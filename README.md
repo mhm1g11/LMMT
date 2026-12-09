@@ -35,7 +35,8 @@ Version 2.0 expands that idea into a visual PDF workspace. The new name, **Let M
 | Light and dark mode | Follows your system, or choose under View > Appearance. |
 | Open with | Open PDFs and images from Finder or Explorer. |
 | Print | Print the assembled document with its edits and annotations. |
-| Save PDF | Export to a new PDF without rasterising pages. |
+| Save PDF | Export to a new PDF without rasterising pages. Reopened in LMPT!, your additions are editable again. |
+| Unsaved work | Asks before closing with unsaved changes and autosaves a recovery copy every two minutes. |
 | Compress PDF | Choose one of four presets and review the size reduction before saving. |
 
 Signature insertion is for visual signing. It is not a cryptographic digital signature or certificate validation.

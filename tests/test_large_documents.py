@@ -68,7 +68,7 @@ class WorkspaceSizeTests(unittest.TestCase):
             blank_pdf(path, 2, 200, 500)
             workspace = Workspace()
             try:
-                source, count, sizes = workspace.import_file(path, with_sizes=True)
+                source, count, sizes, _ = workspace.import_file(path, with_sizes=True)
                 self.assertEqual(count, 2)
                 self.assertEqual([tuple(map(float, s)) for s in sizes], [(200., 500., 0)]*2)
                 self.assertEqual(len(workspace.import_file(path)), 2)

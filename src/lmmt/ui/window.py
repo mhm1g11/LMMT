@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from lmmt.branding import WINDOW_TITLE, APP_NAME, app_icon
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
 from lmmt.conversion.workspace import Workspace
-from lmmt.document import Document
+from lmmt.document import Document, restore_edits
 from lmmt.ui.workers import Task
 from lmmt.ui.lists import SourceList, OrganisationList, DropZone
 from lmmt.document.organisation import (
@@ -91,6 +91,16 @@ class MainWindow(QMainWindow):
         self.timer.setInterval(60)
         self.timer.timeout.connect(self._tick)
         self.timer.start()
+        # Unsaved work: changes since the last full save, kept safe by an autosave.
+        self.unsaved = False
+        self.importing_quietly = False
+        self.close_after_save = False
+        self.autosave_task = None
+        from lmmt.ui.recovery import AUTOSAVE_SECONDS
+        self.autosave_timer = QTimer(self)
+        self.autosave_timer.setInterval(AUTOSAVE_SECONDS*1000)
+        self.autosave_timer.timeout.connect(self.autosave)
+        self.autosave_timer.start()
 
     def _build(self):
         self.setFont(ui_font())
@@ -523,10 +533,15 @@ class MainWindow(QMainWindow):
             item.setData(Qt.ItemDataRole.UserRole+1, error)
             item.setToolTip(f"{path}\n{error}\nDouble-click for full details")
         elif not self.closing and not isinstance(result, str):
-            source, count, sizes = result
+            source, count, sizes, edits = result
             self.page_sizes.update({(source.id, i): tuple(map(float, size)) for i,size in enumerate(sizes)})
             item.setData(Qt.ItemDataRole.UserRole, source.id)
-            self.apply_document(self.document.add_source(source, count))
+            # Opening a file is not a change that needs saving.
+            self.importing_quietly = not self.unsaved
+            try:
+                self.apply_document(restore_edits(self.document.add_source(source, count), source, edits))
+            finally:
+                self.importing_quietly = False
         if self.pending and not self.closing:
             self._start_import()
         else:
@@ -651,6 +666,8 @@ class MainWindow(QMainWindow):
                     and self.render_pool.activeThreadCount() == 0
                     and self.export_pool.activeThreadCount() == 0):
                 self.workspace.close()
+                if not self.unsaved:
+                    self._remove_autosave()
                 self.cleaned = True
                 self.close()
             return
@@ -792,7 +809,15 @@ class MainWindow(QMainWindow):
                 while len(self.icon_cache) > 128:
                     self.icon_cache.popitem(last=False)
 
+    def _can_ask_user(self):
+        return QApplication.platformName() not in ("offscreen", "minimal")
+
     def closeEvent(self, event):
+        if (not self.cleaned and not self.closing and self.unsaved and self.document.pages
+                and self._can_ask_user()):
+            if not self._confirm_close():
+                event.ignore()
+                return
         if self.cleaned:
             self.timer.stop()
             self.preview.scene().blockSignals(True)
@@ -808,6 +833,88 @@ class MainWindow(QMainWindow):
             self.setEnabled(False)
             self.statusBar().showMessage("Finishing active work and cleaning temporary files - ")
             event.ignore()
+
+    def _confirm_close(self):
+        """Save, discard or keep working. True when the window may close now."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Unsaved changes")
+        box.setText("Save your changes before closing?")
+        box.setInformativeText(
+            "The saved PDF opens anywhere. When you open it again in LMPT!, your text, "
+            "post-its, pictures, signatures and drawings can still be edited.")
+        save = box.addButton("Save PDF...", QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton("Don't save", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(save)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is discard:
+            self._remove_autosave()
+            return True
+        if clicked is save:
+            if self.export_task:
+                return False
+            path = self._ask_save_path("Save PDF")
+            if path:
+                self.close_after_save = True
+                self.export_to(path)
+        return False
+
+    def _remove_autosave(self):
+        from lmmt.ui.recovery import autosave_path
+        autosave_path().unlink(missing_ok=True)
+
+    def autosave(self):
+        """Every few minutes, keep a copy of unsaved work for after a crash."""
+        if (not self.unsaved or self.autosave_task or self.closing or not self.document.pages):
+            return
+        from lmmt.ui.recovery import autosave_path
+        path = autosave_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return
+        document = self.document
+        protected = tuple(self.workspace.protected_paths)
+        task = Task(str(path), lambda: export_pdf(document, path, None, protected))
+        task.signals.done.connect(self._autosave_done, Qt.ConnectionType.QueuedConnection)
+        self.autosave_task = task
+        self.export_pool.start(task)
+
+    @Slot(object, object, str)
+    def _autosave_done(self, path, result, error):
+        self.autosave_task = None
+        if self.closing or self.unsaved:
+            return
+        # Saved for real meanwhile: the autosave is no longer needed.
+        self._remove_autosave()
+
+    def offer_recovery(self):
+        """After an unexpected exit, offer to reopen what was autosaved."""
+        from lmmt.ui.recovery import leftover_autosaves, describe
+        found = leftover_autosaves()
+        if not found or not self._can_ask_user():
+            return
+        newest = found[0]
+        answer = QMessageBox.question(
+            self, "Restore unsaved work?",
+            f"LMPT! closed before your work was saved. An automatic copy from "
+            f"{describe(newest)} is available.\n\nOpen it now?",
+            QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Discard,
+            QMessageBox.StandardButton.Open)
+        if answer == QMessageBox.StandardButton.Open:
+            import os
+            # A separate name: the next autosave must not overwrite the file it came from.
+            target = newest.with_name(f"restored-{os.getpid()}.pdf")
+            newest.replace(target)
+            self.unsaved = True
+            self.import_files([str(target)])
+            for path in found[1:]:
+                path.unlink(missing_ok=True)
+        else:
+            for path in found:
+                path.unlink(missing_ok=True)
 
     def selected_page_ids(self):
         rows = sorted(self.thumbnails.row(item) for item in self.thumbnails.selectedItems())
@@ -828,6 +935,8 @@ class MainWindow(QMainWindow):
     def apply_document(self, document, select_ids=None):
         if document == self.document:
             return
+        if not self.importing_quietly:
+            self.unsaved = True
         self._remember_view()
         old_row = self.thumbnails.currentRow()
         state = self.view_states[id(self.document)]
@@ -957,6 +1066,7 @@ class MainWindow(QMainWindow):
             del self.view_states[key]
 
     def _restore_history(self, redo):
+        self.unsaved = True
         self._remember_view()
         document = self.history.redo() if redo else self.history.undo()
         state = self.view_states.get(id(document), (document, [], None))
@@ -1082,13 +1192,15 @@ class MainWindow(QMainWindow):
         ids = tuple(self.selected_page_ids()) if extract else None
         if extract and not ids:
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Extract pages" if extract else "Save PDF", "", "PDF (*.pdf)")
-        if not path:
-            return
-        if not path.lower().endswith(".pdf"):
+        path = self._ask_save_path("Extract pages" if extract else "Save PDF")
+        if path:
+            self.export_to(path, ids)
+
+    def _ask_save_path(self, title):
+        path, _ = QFileDialog.getSaveFileName(self, title, "", "PDF (*.pdf)")
+        if path and not path.lower().endswith(".pdf"):
             path += ".pdf"
-        self.export_to(path, ids)
+        return path
 
     def save_protected_pdf(self):
         if self.export_task or not self.document.pages:
@@ -1110,6 +1222,7 @@ class MainWindow(QMainWindow):
         document = self.document
         protected = tuple(self.workspace.protected_paths)
         task = Task(str(path), lambda: export_pdf(document, path, ids, protected, password))
+        task.snapshot = document if ids is None else None  # Only a whole save counts as saved.
         task.signals.done.connect(self._export_done, Qt.ConnectionType.QueuedConnection)
         self.export_task = task
         task.operation = "Exporting"
@@ -1120,9 +1233,11 @@ class MainWindow(QMainWindow):
 
     @Slot(object, object, str)
     def _export_done(self, path, result, error):
-        self.export_task = None
+        task, self.export_task = self.export_task, None
         self._operation_progress()
         self._update_controls()
+        close_after = self.close_after_save
+        self.close_after_save = False
         if self.closing:
             return
         if error:
@@ -1130,6 +1245,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Could not save PDF", error)
         else:
             self.statusBar().showMessage(f"Saved {path}")
+            if getattr(task, "snapshot", None) is not None and task.snapshot == self.document:
+                self.unsaved = False
+                self._remove_autosave()
+            if close_after and not self.unsaved:
+                self.close()
 
 
     def print_pdf(self):

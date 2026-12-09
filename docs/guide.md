@@ -110,3 +110,17 @@ Lossy presets only re-encode ordinary RGB or greyscale images larger than 512
 pixels, and only when the result is smaller. Text, vector graphics, annotations and
 transparency are preserved. Compare **Current PDF** and **Compressed PDF** before
 saving; an already optimised file may show no reduction.
+
+
+## Saving, reopening and autosave
+
+A PDF saved by LMPT! opens in any PDF app with all additions visible. Opened again in
+LMPT!, its text boxes, post-its, pictures, signatures, highlights, drawings, page
+numbers and watermark come back as editable elements (the original page underneath is
+restored). Filled-in form fields keep their values and stay fillable.
+
+Closing the window with unsaved changes asks whether to save a PDF, discard the
+changes, or keep working. While you work, LMPT! keeps an automatic copy of unsaved
+changes every two minutes; if it closes unexpectedly, it offers to reopen that copy on
+the next start. The copy lives in the LMPT recovery folder and is removed once you save
+or discard.

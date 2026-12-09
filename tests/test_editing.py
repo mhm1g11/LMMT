@@ -179,7 +179,9 @@ class QtEditingTests(unittest.TestCase):
             export_pdf(doc, output)
             reader = PdfReader(output)
             self.assertIn("Hello PDF", " ".join(reader.pages[0].extract_text().split()))
-            self.assertTrue(reader.pages[0]["/Resources"]["/Font"])
+            # The text is drawn by a marked Form XObject that carries its own fonts.
+            xobjects = reader.pages[0]["/Resources"]["/XObject"]
+            self.assertTrue(any(x.get_object()["/Resources"].get("/Font") for x in xobjects.values()))
             geometry = page_geometry(root / "source.pdf", 0)
             base = render_page(root / "source.pdf", 0, 600, 600)
             qimage = QImage(base.tobytes(), base.width, base.height,

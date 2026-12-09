@@ -74,6 +74,13 @@ class Workspace:
                         raise PasswordRequiredError("That password is not correct")
             if locked:
                 remove_encryption(target, password)
+            edits = None
+            if original.suffix.lower() == ".pdf":
+                from lmmt.conversion.editable import extract_edits
+                try:
+                    edits = extract_edits(target)  # Reopened LMPT! edits stay editable.
+                except Exception:
+                    edits = None
             with target.open("rb") as stream:
                 reader = PdfReader(stream)
                 if reader.is_encrypted:
@@ -84,7 +91,7 @@ class Workspace:
                 sizes = [visible_size(page) for page in reader.pages] if with_sizes else None
             self.protected_paths.add(target)
             if with_sizes:
-                return SourceReference(original, target), count, sizes
+                return SourceReference(original, target), count, sizes, edits
             return SourceReference(original, target), count
         except Exception:
             target.unlink(missing_ok=True)

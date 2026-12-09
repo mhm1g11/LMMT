@@ -50,6 +50,8 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
                     if markup:
                         from lmmt.export.markup import add_markup
                         add_markup(writer, output, markup)
+                    from lmmt.export.editable import store_page_elements
+                    store_page_elements(output, page.annotations)
                 if page.rotation:
                     output.rotate(page.rotation)
                 # Numbering follows the written file, including extracted subsets.
@@ -58,6 +60,8 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
                     writer.pdf_header = max(writer.pdf_header, "%PDF-1.4")
                     from lmmt.export.overlay import embed_decorations
                     embed_decorations(output, decorations)
+            from lmmt.export.editable import store_document_settings
+            store_document_settings(writer, document)
             from lmmt.export.forms import rebuild_form
             rebuild_form(writer, outputs, readers, document)
             if password is not None:

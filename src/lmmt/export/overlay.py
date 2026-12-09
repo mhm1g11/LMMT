@@ -37,7 +37,8 @@ def merge_vector_overlay(output, width, height, paint, transformation):
         painter.end()
     del writer
     overlay = PdfReader(BytesIO(bytes(buffer.data()))).pages[0]
-    output.merge_transformed_page(overlay, transformation)
+    from lmmt.export.editable import add_overlay
+    add_overlay(output, overlay, transformation.ctm)
     buffer.close()
 
 

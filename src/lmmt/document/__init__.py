@@ -210,3 +210,25 @@ class Document:
                    sources=tuple(SourceReference(**s) for s in data["sources"]),
                    pages=tuple(Page(**{**p, "annotations": tuple(Annotation(**a)
                                for a in p["annotations"])}) for p in data["pages"]))
+
+
+def restore_edits(document, source, edits):
+    """Put elements and settings saved by LMPT! back onto a freshly added source.
+
+    edits is (page elements by source page index, settings dict) or None. Document-wide
+    page numbers or a watermark are only taken when the document has none yet."""
+    if not edits:
+        return document
+    elements, settings = edits
+    pages = tuple(replace(page, annotations=page.annotations + tuple(elements.get(page.source_page_index, ())))
+                  if page.source_id == source.id else page for page in document.pages)
+    document = replace(document, pages=pages)
+    try:
+        numbers, watermark = settings.get("page_numbers"), settings.get("watermark")
+        if numbers and document.page_numbers is None:
+            document = replace(document, page_numbers=PageNumbers(**numbers))
+        if watermark and document.watermark is None:
+            document = replace(document, watermark=Watermark(**watermark))
+    except (TypeError, ValueError, AttributeError):
+        pass
+    return document

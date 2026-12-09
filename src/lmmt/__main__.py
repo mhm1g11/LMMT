@@ -37,6 +37,7 @@ def main():
     if not diagnostic:
         # Well after the first paint, so startup never waits for the network.
         QTimer.singleShot(3000,window.check_for_updates_quietly)
+        QTimer.singleShot(400,window.offer_recovery)
     return app.exec()
 
 
