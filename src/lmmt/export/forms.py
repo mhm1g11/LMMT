@@ -17,7 +17,24 @@ def _terminal(widget):
     return widget["/Parent"].get_object()
 
 
-def rebuild_form(writer, outputs, readers, document):
+def drop_fields(output, names):
+    """Take the named fields off a written page (deleted, or replaced by an element)."""
+    from pypdf.generic import ArrayObject, NameObject
+    names, kept = set(names), ArrayObject()
+    for reference in page_annotations(output):
+        widget = reference.get_object()
+        if widget.get("/Subtype") == "/Widget" and full_name(widget) in names:
+            parent = widget.get("/Parent")
+            if parent is not None and "/Kids" in parent.get_object():
+                kids = parent.get_object()["/Kids"]
+                parent.get_object()[NameObject("/Kids")] = ArrayObject(
+                    k for k in kids if k.get_object() is not widget)
+            continue
+        kept.append(reference)
+    output[NameObject("/Annots")] = kept
+
+
+def rebuild_form(writer, outputs, readers, document, added=()):
     """outputs: [(written page, Page)]. Adds /AcroForm and fills values; no-op without fields."""
     from pypdf.generic import (ArrayObject, BooleanObject, DictionaryObject, IndirectObject,
                                NameObject, TextStringObject)
@@ -58,6 +75,7 @@ def rebuild_form(writer, outputs, readers, document):
                 pending.append((output, name, value, widget))
     if not found:
         return
+    pending.extend(added)
     form = DictionaryObject()
     form[NameObject("/Fields")] = fields
     form[NameObject("/NeedAppearances")] = BooleanObject(True)
@@ -130,7 +148,9 @@ def restore_parents(writer, output, source_page, cache):
 
 
 def add_fields(output, annotations):
-    """Turn fields the user added into real, empty PDF form fields on this page."""
+    """Turn field elements into real PDF form fields on this page, with their answers.
+
+    Returns [(page, name, value, widget)] for text answers that need a drawn picture."""
     from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject,
                                NameObject, NumberObject, TextStringObject)
     from lmmt.editing.elements import element_data
@@ -149,7 +169,7 @@ def add_fields(output, annotations):
                        NameObject("/BBox"): numbers((0, 0, width, height))})
         return writer._add_object(stream)
 
-    annots = ArrayObject(page_annotations(output))
+    annots, pending = ArrayObject(page_annotations(output)), []
     for annotation in annotations:
         data = element_data(annotation)
         corners = [local_to_pdf(data, x, y) for x, y in (
@@ -178,10 +198,11 @@ def add_fields(output, annotations):
             tick = (f"q 0.1 0.1 0.1 RG {side*.12:.3f} w 1 J 1 j "
                     f"{side*.2:.3f} {side*.5:.3f} m {side*.42:.3f} {side*.28:.3f} l "
                     f"{side*.8:.3f} {side*.75:.3f} l S Q")
+            state = NameObject("/Yes" if data.get("value") else "/Off")
             widget.update({
                 NameObject("/FT"): NameObject("/Btn"),
-                NameObject("/V"): NameObject("/Off"),
-                NameObject("/AS"): NameObject("/Off"),
+                NameObject("/V"): state,
+                NameObject("/AS"): state,
                 NameObject("/AP"): DictionaryObject({NameObject("/N"): DictionaryObject({
                     NameObject("/Yes"): appearance(width, height, background+border+" "+tick),
                     NameObject("/Off"): appearance(width, height, background+border)})}),
@@ -198,5 +219,11 @@ def add_fields(output, annotations):
                 widget[NameObject("/FT")] = NameObject("/Tx")
                 if data.get("multiline"):
                     widget[NameObject("/Ff")] = NumberObject(MULTILINE)
-        annots.append(writer._add_object(widget))
+            if data.get("value"):
+                widget[NameObject("/V")] = TextStringObject(data["value"])
+        reference = writer._add_object(widget)
+        annots.append(reference)
+        if kind != "check" and data.get("value"):
+            pending.append((output, data["name"], data["value"], reference.get_object()))
     output[NameObject("/Annots")] = annots
+    return pending

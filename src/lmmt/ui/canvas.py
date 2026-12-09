@@ -1,5 +1,6 @@
 """Interactive PDF-coordinate overlay; the base page remains a cached raster preview."""
 import base64
+import json
 from lmmt.branding import ACCENT
 from PySide6.QtCore import Qt, QRectF, QEvent, Signal, Slot
 from PySide6.QtGui import QPainter, QPen, QColor, QTransform, QPixmap, QImage, QPainterPathStroker, QTextCursor
@@ -286,6 +287,11 @@ class PageCanvas(QGraphicsView):
         self.find_state = ()
         self.form_layer = None
         self.form_values = {}
+        self.source_fields = ()  # The PDF's own fields on this page, as last rendered.
+        self.fields_editable = False  # Edit fields (move, resize, rename) or fill them in.
+        self.virtual_fields = {}  # element id -> source field shown as an editable box.
+        self.element_values = {}  # Fill-layer name -> answer held by a field element.
+        self.form_key = None
         self.editing_id = None
         self.editing_new = False
         self.text_map = ()
@@ -334,6 +340,9 @@ class PageCanvas(QGraphicsView):
         self.decoration_item = None
         self.find_layer = None
         self.form_layer = None
+        self.form_key = None
+        self.virtual_fields = {}
+        self.element_values = {}
         self.editing_id = None
 
     def setText(self, text):
@@ -367,28 +376,81 @@ class PageCanvas(QGraphicsView):
         self.setSceneRect(0, 0, w, h)
         self.setTransform(QTransform.fromScale(logical_width/w, logical_height/h))
         self.resize(round(logical_width), round(logical_height))
+        self.source_fields = fields
         self.refresh_elements(page)
         if selected in self.elements:
             self.elements[selected].setSelected(True)
         self.set_find(self.find_state)
-        if fields:
-            from lmmt.ui.forms import FormLayer
-            self.form_layer = FormLayer(geometry, fields)
-            self.form_layer.notifier.changed.connect(
-                lambda name, value, page_id=page.id: self.form_changed.emit(page_id, name, value))
-            self.scene().addItem(self.form_layer)
-            self.form_layer.set_values(self.form_values)
         self._resume_editing(editing)
 
     def set_form_values(self, values):
         self.form_values = values
         if self.form_layer is not None:
-            self.form_layer.set_values(values)
+            self.form_layer.set_values({**values, **self.element_values})
+
+    def has_fields(self, page):
+        return bool([f for f in self.source_fields if f["name"] not in page.hidden_fields]
+                    or any(a.kind == "field" for a in page.annotations))
+
+    def _virtual_annotations(self, page):
+        """In edit mode the PDF's own fields show as boxes that can be moved and changed."""
+        from lmmt.editing.fields import adoptable, element_for_source_field
+        self.virtual_fields = {}
+        if not self.fields_editable:
+            return ()
+        values, taken = self.form_values, {a.id for a in page.annotations}
+        result = []
+        for field in self.source_fields:
+            if field["name"] in page.hidden_fields or not adoptable(field):
+                continue
+            annotation = element_for_source_field(page.id, field, values.get(field["name"]))
+            if annotation.id not in taken:
+                self.virtual_fields[annotation.id] = field
+                result.append(annotation)
+        return tuple(result)
+
+    def _sync_fields(self, page):
+        """Show fields to fill: the PDF's own and, unless they are being edited, added ones."""
+        from lmmt.editing.elements import element_data
+        from lmmt.editing.fields import adoptable, layer_field
+        fillable = [f for f in self.source_fields if f["name"] not in page.hidden_fields
+                    and not (self.fields_editable and adoptable(f))]
+        self.element_values = {}
+        structure = []
+        if not self.fields_editable:
+            for annotation in page.annotations:
+                if annotation.kind != "field":
+                    continue
+                try:
+                    data = element_data(annotation)
+                except ValueError:
+                    continue
+                field = layer_field(annotation, data)
+                fillable.append(field)
+                self.element_values[field["name"]] = field["value"]
+                structure.append((annotation.id, json.dumps(
+                    {k: v for k, v in data.items() if k != "value"}, sort_keys=True)))
+        key = (self.fields_editable, id(self.source_fields), page.hidden_fields, tuple(structure))
+        if key != self.form_key or self.form_layer is None and fillable:
+            if self.form_layer is not None:
+                if self.form_layer.scene() is self.scene():
+                    self.scene().removeItem(self.form_layer)
+                self.form_layer = None
+            self.form_key = key
+            if fillable:
+                from lmmt.ui.forms import FormLayer
+                self.form_layer = FormLayer(self.geometry, fillable)
+                self.form_layer.notifier.changed.connect(
+                    lambda name, value, page_id=page.id: self.form_changed.emit(page_id, name, value))
+                self.scene().addItem(self.form_layer)
+        if self.form_layer is not None:
+            self.form_layer.set_values({**self.form_values, **self.element_values})
 
     def refresh_elements(self, page):
         if self.page_id != page.id or self.geometry is None:
             return
-        if self.annotation_state == page.annotations:
+        state = (page.annotations, page.hidden_fields, self.fields_editable, id(self.source_fields))
+        if self.annotation_state == state:
             return
         selected = self.selected_element_id()
         editing = self._suspend_editing()
@@ -401,14 +463,16 @@ class PageCanvas(QGraphicsView):
         self.overlay.setTransform(QTransform(*self.geometry.scene_matrix()))
         self.scene().addItem(self.overlay)
         self.elements = {}
-        for annotation in paint_order(page.annotations):
+        shown = tuple(a for a in page.annotations if self.fields_editable or a.kind != "field")
+        for annotation in paint_order(shown + self._virtual_annotations(page)):
             try:
                 item = ElementItem(annotation, self, self.overlay)
             except ValueError:
                 continue
             self.elements[annotation.id] = item
             item.setSelected(annotation.id == selected)
-        self.annotation_state = page.annotations
+        self.annotation_state = state
+        self._sync_fields(page)
         self._resume_editing(editing)
 
     def set_find(self, highlights):

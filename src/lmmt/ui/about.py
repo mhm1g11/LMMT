@@ -29,7 +29,7 @@ class AboutDialog(QDialog):
         self.tagline = QLabel("<i>Built out of hatred for Adobe Acrobat.</i>")
         self.tagline.setWordWrap(True)
         layout.addWidget(self.tagline)
-        self.licence = QLabel("© Mats Marquardt.\n" + COMPONENTS)
+        self.licence = QLabel("© Mats Marquardt. Released under the MIT licence.\n" + COMPONENTS)
         self.licence.setWordWrap(True)
         layout.addWidget(self.licence)
         self.links = QLabel(f'<a href="{REPOSITORY_URL}">Project page</a> &nbsp; '

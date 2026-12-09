@@ -23,7 +23,7 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
             writer = PdfWriter()
             stack.callback(writer.close)
             readers = {}
-            outputs, parents = [], {}
+            outputs, parents, added = [], {}, []
             for number, page in enumerate(pages):
                 if page.source_id not in readers:
                     stream = stack.enter_context(sources[page.source_id].pdf_path.open("rb"))
@@ -37,6 +37,9 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
                 from lmmt.export.forms import restore_parents
                 restore_parents(writer, output,
                                 readers[page.source_id].pages[page.source_page_index], parents)
+                if page.hidden_fields:
+                    from lmmt.export.forms import drop_fields
+                    drop_fields(output, page.hidden_fields)
                 if page.annotations:
                     # Alpha and blend modes require PDF 1.4 or newer.
                     writer.pdf_header = max(writer.pdf_header, "%PDF-1.4")
@@ -48,7 +51,7 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
                     added_fields = tuple(a for a in page.annotations if a.kind == "field")
                     if added_fields:
                         from lmmt.export.forms import add_fields
-                        add_fields(output, added_fields)
+                        added.extend(add_fields(output, added_fields))
                     markup = tuple(a for a in page.annotations if a.kind in ("highlight","ink"))
                     if overlays:
                         embed_elements(output, overlays)
@@ -68,7 +71,7 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
             from lmmt.export.editable import store_document_settings
             store_document_settings(writer, document)
             from lmmt.export.forms import rebuild_form
-            rebuild_form(writer, outputs, readers, document)
+            rebuild_form(writer, outputs, readers, document, added)
             if password is not None:
                 writer.encrypt(password, algorithm="AES-256")
             with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",

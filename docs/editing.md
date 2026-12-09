@@ -8,11 +8,17 @@ part of the source page.
 - **Selection** is the default mode: click an added element, drag it to move, or
   drag its lower-right handle to resize. Text boxes resize freely;
   images/signatures keep their aspect ratio.
-- **Add text**: enter text and confirm the properties dialog. The text box appears
-  centred in the currently visible page area and is selected automatically.
-  Double-click an existing text box to edit its content. Its contextual toolbar
-  provides font, point size, colour, bold, italic and alignment. Text wraps inside
-  the box and clips if its box is too short; enlarge the box to reveal more lines.
+- **Add text**: the text box appears centred in the currently visible page area and
+  you type straight into it. Esc, Ctrl+Enter or clicking elsewhere finishes; Esc on
+  a new box you have not typed in takes it away again. Double-click an existing text box to edit it
+  in place. Its contextual toolbar provides font, point size, colour, bold, italic
+  and alignment. Text wraps inside the box, which grows to hold long text.
+- **Add post-it note**: the same, on a soft yellow sticky note with rounded corners.
+  Pages that carry notes show a yellow badge with the note count in the thumbnail
+  pane. A note is saved as part of the page like any text box.
+- **Search and page counter**: the page counter above the document shows the current
+  page; type a number and press Enter to jump. Ctrl+F (Cmd+F on a Mac) opens search,
+  which highlights every match in the PDF's own text; Enter goes to the next match.
 - **Fill in forms**: PDFs with fillable fields show them in pale blue. Click a text
   field and type (Enter or clicking elsewhere confirms), click tick boxes and radio
   buttons, and pick drop-down entries. Every change can be undone. Saving writes the
@@ -22,8 +28,13 @@ part of the source page.
 - **Add form field**: places a fillable field in the middle of the visible page. Drag
   to move, drag the corner to resize, and choose Text, Multi-line text, Tick box or
   Drop-down (with comma-separated choices) and a name in the toolbar. The saved PDF has
-  real form fields anyone can fill in. Reopened in LMPT!, empty added fields can be
-  moved and changed again; fields someone has already filled in keep their answers.
+  real form fields anyone can fill in. Reopened in LMPT!, added fields can be moved
+  and changed again and keep their answers.
+- **Edit fields** (top bar, shown on pages with form fields): switched on, every field,
+  including the PDF's own, can be moved, resized, renamed, retyped or deleted;
+  switched off, all of them are filled in. A PDF field takes LMPT!'s plain look once it
+  is changed. Radio buttons and fields shown in more than one place can be filled but
+  not moved. Adding a field switches editing on.
 - **Add signature**: import a PNG/JPG or choose a saved signature preview, then
   confirm. It is inserted and selected immediately. Imported signatures are saved
   locally for future sessions.

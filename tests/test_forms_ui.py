@@ -108,6 +108,89 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class EditFieldsTests(FormFillingTests):
+    """One switch moves every field between editing its layout and filling it in."""
+
+    def test_pdf_fields_can_be_moved_renamed_deleted_and_filled_again(self):
+        from lmmt.editing.elements import element_data
+        from lmmt.editing.fields import field_element_id
+        from lmmt.export.pdf import export_pdf
+        from lmmt.rendering.forms import form_fields
+        w, canvas = self.w, self.w.preview
+        page_id = w.document.pages[0].id
+        self.assertTrue(w.context.fields_toggle.isVisibleTo(w.context))
+        self.assertFalse(w.context.fields_toggle.isChecked())
+        w.context.fields_toggle.click()
+        self.wait(lambda: w.fields_editable and canvas.virtual_fields)
+        # Text, tick box and drop-down become boxes; the radio group stays fillable only.
+        names = {f["name"] for f in canvas.virtual_fields.values()}
+        self.assertEqual(names, {"name", "notes", "agree", "colour"})
+        self.assertEqual([f["name"] for f, _ in canvas.form_layer.items], ["size", "size"])
+        name_id = field_element_id(page_id, "name")
+        canvas.elements[name_id].setSelected(True)
+        self.wait(lambda: w.context.field_group.isVisibleTo(w.context))
+        self.assertEqual(w.context.field_name.text(), "name")
+        # Moving it takes it over as one undoable step, keeping its answer.
+        canvas.nudge_selected(10, 0, 1)
+        self.wait(lambda: name_id in {a.id for a in w.document.pages[0].annotations})
+        element = next(a for a in w.document.pages[0].annotations if a.id == name_id)
+        self.assertEqual(element_data(element)["value"], "Old")
+        self.assertEqual(w.document.pages[0].hidden_fields, ("name",))
+        self.assertTrue(canvas.elements[name_id].isSelected())
+        w.context.field_name.setText("Full name")
+        w.context.field_name.editingFinished.emit()
+        self.wait(lambda: element_data(next(a for a in w.document.pages[0].annotations
+                                            if a.id == name_id))["name"] == "Full name")
+        # Delete removes a PDF field.
+        agree_id = field_element_id(page_id, "agree")
+        canvas.scene().clearSelection()
+        canvas.elements[agree_id].setSelected(True)
+        canvas.delete_selected()
+        self.wait(lambda: "agree" in w.document.pages[0].hidden_fields)
+        # Back to filling: the moved field is typed into like any other.
+        w.context.fields_toggle.click()
+        self.wait(lambda: not w.fields_editable and canvas.form_layer is not None)
+        self.assertEqual(canvas.virtual_fields, {})
+        self.assertNotIn(name_id, canvas.elements)
+        moved = self.widget("element:" + name_id)
+        self.assertEqual(moved.text(), "Old")
+        moved.setText("Mats")
+        moved.editingFinished.emit()
+        self.wait(lambda: element_data(next(a for a in w.document.pages[0].annotations
+                                            if a.id == name_id))["value"] == "Mats")
+        out = Path(self.temp.name) / "edited.pdf"
+        export_pdf(w.document, out)
+        saved = {f["name"]: f for f in form_fields(out, 0)}
+        self.assertNotIn("agree", saved)
+        self.assertNotIn("name", saved)
+        self.assertEqual(saved["Full name"]["value"], "Mats")
+        self.assertAlmostEqual(saved["Full name"]["rect"][0],
+                               next(f for f in form_fields(self.pdf, 0)
+                                    if f["name"] == "name")["rect"][0]+10, places=3)
+        self.assertEqual({"notes", "colour", "size"} <= set(saved), True)
+        # Undo walks back the fill, the delete, the rename and the take-over.
+        for _ in range(4):
+            w.undo()
+        self.wait(lambda: w.document.pages[0].hidden_fields == ()
+                  and not w.document.pages[0].annotations)
+
+    def test_a_new_field_turns_editing_on_and_can_be_filled_before_saving(self):
+        from lmmt.editing.elements import element_data
+        w = self.w
+        w.set_edit_mode("field")
+        self.assertTrue(w.fields_editable)
+        self.assertTrue(w.context.fields_toggle.isChecked())
+        element = w.document.pages[0].annotations[-1]
+        w.set_fields_editable(False)
+        self.wait(lambda: w.preview.form_layer is not None
+                  and any(f["name"] == "element:" + element.id for f, _ in w.preview.form_layer.items))
+        box = self.widget("element:" + element.id)
+        box.setText("Typed before saving")
+        box.editingFinished.emit()
+        self.wait(lambda: element_data(w.document.pages[0].annotations[-1]).get("value")
+                  == "Typed before saving")
+
+
 class AddFieldTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -171,7 +254,7 @@ class AddFieldTests(unittest.TestCase):
             export_pdf(reopened, again)
             self.assertEqual(len(form_fields(again, 0)), 2)
             self.assertEqual(len(PdfReader(again).trailer["/Root"]["/AcroForm"]["/Fields"]), 2)
-            # Someone fills Field 1 in another app: reopening keeps the answer as a real field.
+            # Someone fills Field 1 in another app: it comes back as an element with the answer.
             from pypdf import PdfWriter
             from pypdf.generic import NameObject, TextStringObject
             filled = PdfWriter(clone_from=out)
@@ -183,8 +266,13 @@ class AddFieldTests(unittest.TestCase):
             filled.write(answered)
             source, count, sizes, edits = workspace.import_file(answered, with_sizes=True)
             back = restore_edits(Document().add_source(source, count), source, edits)
-            self.assertEqual([element_data(a)["name"] for a in back.pages[0].annotations], ["Field 2"])
-            self.assertEqual([(f["name"], f["value"]) for f in form_fields(source.pdf_path, 0)],
-                             [("Field 1", "Answer")])
+            self.assertEqual({element_data(a)["name"]: element_data(a)["value"]
+                              for a in back.pages[0].annotations},
+                             {"Field 1": "Answer", "Field 2": ""})
+            self.assertEqual(form_fields(source.pdf_path, 0), ())
+            saved = self.root / "answered-again.pdf"
+            export_pdf(back, saved)
+            self.assertEqual({f["name"]: f["value"] for f in form_fields(saved, 0)}["Field 1"],
+                             "Answer")
         finally:
             workspace.close()
