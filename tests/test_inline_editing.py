@@ -92,6 +92,22 @@ class InlineEditingTests(unittest.TestCase):
         editor.focusOutEvent(QFocusEvent(QFocusEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))
         self.wait(lambda: len(w.document.pages[0].annotations) == 0)
 
+    def test_clicking_on_the_empty_paper_keeps_editing_and_places_the_cursor(self):
+        w = self.w
+        w.set_edit_mode("note")
+        self.wait(lambda: w.preview.isEnabled() and w.preview.hasFocus())
+        item = w.preview.elements[self.annotation().id]
+        data = element_data(self.annotation())
+        # The empty text is one line tall, but the sheet is much taller: click low on the sheet.
+        point = w.preview.mapFromScene(item.mapToScene(data["width"]/2, data["height"]*.7))
+        QTest.mouseClick(w.preview.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        self.wait(lambda: False if False else True)
+        self.app.processEvents()
+        self.assertEqual(len(w.document.pages[0].annotations), 1)
+        self.assertIsNotNone(self.editor())
+        QTest.keyClicks(w.preview.viewport(), "typed after clicking")
+        self.assertEqual(self.editor().toPlainText(), "typed after clicking")
+
     def test_an_untouched_new_post_it_disappears_again(self):
         w = self.w
         before = w.document

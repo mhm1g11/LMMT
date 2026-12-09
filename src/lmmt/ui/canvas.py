@@ -16,6 +16,16 @@ from lmmt.editing.markup import highlight_from_quads, selected_text_quads, ink_f
 class TextEditor(QGraphicsTextItem):
     """In-place editor laid over a text box or post-it; ends on Esc, Ctrl+Enter or focus loss."""
     finished = Signal()
+    cover = QRectF()  # The whole box in this item's units, so a click anywhere on it lands here.
+
+    def boundingRect(self):
+        return super().boundingRect().united(self.cover)
+
+    def shape(self):
+        from PySide6.QtGui import QPainterPath
+        path = QPainterPath()
+        path.addRect(self.boundingRect())
+        return path
 
     def keyPressEvent(self, event):
         ctrl_enter = (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
@@ -69,6 +79,7 @@ class ElementItem(QGraphicsObject):
         editor.setDefaultTextColor(QColor(data["color"]))
         editor.setScale(1/64)
         editor.setPos(padding, padding)
+        editor.cover = QRectF(-padding*64, -padding*64, data["width"]*64, data["height"]*64)
         editor.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
         editor.finished.connect(self.canvas.finish_editing)
         self.editor = editor
@@ -132,6 +143,18 @@ class ElementItem(QGraphicsObject):
         super().hoverMoveEvent(event)
 
     def mousePressEvent(self, event):
+        if self.editor is not None:
+            # A click on the sheet outside the (short) text area still means "type here":
+            # keep the keyboard in the editor and put the caret where the click landed.
+            layout = self.editor.document().documentLayout()
+            position = layout.hitTest(self.editor.mapFromItem(self, event.pos()),
+                                      Qt.HitTestAccuracy.FuzzyHit)
+            cursor = self.editor.textCursor()
+            cursor.setPosition(max(0, position))
+            self.editor.setTextCursor(cursor)
+            self.editor.setFocus()
+            event.accept()
+            return
         self.before = (self.pos().x(), self.pos().y(), self.data["width"], self.data["height"])
         self.resizing = not self.is_markup and self.isSelected() and self.handle_rect().adjusted(-3, -3, 3, 3).contains(event.pos())
         if self.resizing:
@@ -140,6 +163,9 @@ class ElementItem(QGraphicsObject):
             super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self.editor is not None:
+            event.accept()  # The box stays put while its text is being edited.
+            return
         if self.resizing:
             self.prepareGeometryChange()
             width, height = max(8., event.pos().x()), max(8., event.pos().y())
@@ -156,6 +182,9 @@ class ElementItem(QGraphicsObject):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if self.editor is not None:
+            event.accept()
+            return
         if not self.resizing:
             super().mouseReleaseEvent(event)
         self.resizing = False
