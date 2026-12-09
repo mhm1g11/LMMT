@@ -7,6 +7,7 @@ from dataclasses import replace
 from lmmt.document import Annotation
 
 KINDS = {"text", "image", "signature", "highlight", "ink"}
+NOTE_FILL = "#ffe566"
 
 
 def element_data(annotation):
@@ -38,6 +39,10 @@ def element_data(annotation):
             raise ValueError("Invalid text colour")
         if data.get("align") not in ("left", "center", "right"):
             raise ValueError("Invalid alignment")
+        # A post-it note is a text element on a coloured paper.
+        if "fill" in data and (not isinstance(data["fill"], str)
+                               or not re.fullmatch(r"#[0-9a-fA-F]{6}", data["fill"])):
+            raise ValueError("Invalid note colour")
     elif annotation.kind in ("highlight", "ink"):
         key, count = ("quads", 8) if annotation.kind == "highlight" else ("points", 2)
         values = data.get(key)
@@ -62,6 +67,14 @@ def element_data(annotation):
         if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
             raise ValueError("Image elements require a PNG snapshot")
     return data
+
+
+def is_note(annotation):
+    return annotation.kind == "text" and "fill" in json.loads(annotation.payload_json)
+
+
+def note_count(page):
+    return sum(is_note(a) for a in page.annotations)
 
 
 def make_element(kind, x, y, width, height, angle=0, **properties):

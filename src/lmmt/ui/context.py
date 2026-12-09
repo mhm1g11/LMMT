@@ -83,6 +83,11 @@ class ContextToolbar(QWidget):
         self.refresh(None)
         self._name_controls()
 
+    def has_controls(self):
+        """True while any editing control group is showing."""
+        return any(group.isVisibleTo(self) for group in
+                   (self.text_group, self.image_group, self.highlight_group, self.drawing_group))
+
     def _name_controls(self):
         """Give every tooltip-labelled control the same screen-reader name."""
         for widget in self.findChildren(QWidget):

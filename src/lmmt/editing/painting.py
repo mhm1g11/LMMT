@@ -5,6 +5,9 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont, QColor, QImage, QTextDocument, QTextOption, QPainterPath, QPainter, QPen
 
 
+NOTE_PADDING = 8
+
+
 def text_document(data):
     document = QTextDocument()
     document.setDocumentMargin(0)
@@ -22,7 +25,8 @@ def text_document(data):
     option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
     document.setDefaultTextOption(option)
     document.setPlainText(data["text"])
-    document.setTextWidth(data["width"] * 64)
+    padding = NOTE_PADDING if "fill" in data else 0
+    document.setTextWidth(max(1, data["width"] - 2*padding) * 64)
     cursor = document.rootFrame().firstCursorPosition()
     cursor.select(cursor.SelectionType.Document)
     fmt = cursor.charFormat()
@@ -47,9 +51,18 @@ def paint_element(painter, kind, data, document=None, image=None):
         painter.drawPath(markup_path(kind, data))
     elif kind == "text":
         document = document or text_document(data)
+        padding = 0
+        if "fill" in data:
+            padding = NOTE_PADDING
+            painter.fillRect(rect, QColor(data["fill"]))
+            # A slightly darker lower edge reads as paper lying on the page.
+            painter.fillRect(QRectF(0, data["height"]-2, data["width"], 2),
+                             QColor(data["fill"]).darker(112))
+            painter.translate(padding, padding)
         # 64 layout units per PDF unit support fractional sizes on any paint device.
         painter.scale(1/64, 1/64)
-        document.drawContents(painter, QRectF(0, 0, data["width"]*64, data["height"]*64))
+        document.drawContents(painter, QRectF(0, 0, max(1, data["width"]-2*padding)*64,
+                                              max(1, data["height"]-2*padding)*64))
     else:
         image = image if image is not None else QImage.fromData(base64.b64decode(data["image_base64"]))
         if image.isNull():

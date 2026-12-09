@@ -82,3 +82,39 @@ def source_text(path, index):
                     textpage.close()
             finally:
                 page.close()
+
+
+@lru_cache(maxsize=4096)
+def find_text(path, index, query):
+    """Matches of a case-insensitive query: one tuple of (left, bottom, right, top) per match.
+
+    Boxes are in unrotated PDF coordinates, like source_text. A match that wraps
+    onto another line has one box per line.
+    """
+    if not query:
+        return ()
+    with _LOCK:
+        with pdfium.PdfDocument(str(path)) as document:
+            page = document[index]
+            try:
+                page.set_rotation(0)
+                textpage = page.get_textpage()
+                try:
+                    searcher = textpage.search(query)
+                    matches = []
+                    try:
+                        while True:
+                            found = searcher.get_next()
+                            if found is None:
+                                break
+                            start, count = found
+                            matches.append(tuple(
+                                tuple(textpage.get_rect(i))
+                                for i in range(textpage.count_rects(start, count))))
+                    finally:
+                        searcher.close()
+                    return tuple(match for match in matches if match)
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
