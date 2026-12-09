@@ -144,6 +144,9 @@ QCheckBox::indicator:checked, QGroupBox::indicator:checked { border: 1px solid #
     return style
 
 
+NOTE_ROLE = Qt.ItemDataRole.UserRole + 1  # number of post-it notes on the page
+
+
 class ThumbnailDelegate(QStyledItemDelegate):
     """Fixed logical row, centred icon above its centred page number."""
     WIDTH, HEIGHT = 120, 166
@@ -162,6 +165,19 @@ class ThumbnailDelegate(QStyledItemDelegate):
         if image and not image.isNull():
             image.paint(painter, QRect(rect.center().x()-52, rect.top()+5, 104, 132),
                         Qt.AlignmentFlag.AlignCenter)
+        notes = index.data(NOTE_ROLE) or 0
+        if notes:
+            # A small yellow post-it in the corner of pages that carry notes.
+            badge = QRect(rect.right()-24, rect.top()+4, 20, 20)
+            painter.setPen(QColor("#b8932a"))
+            painter.setBrush(QColor("#ffe566"))
+            painter.drawRoundedRect(badge, 3, 3)
+            painter.setPen(QColor("#4a3b00"))
+            font = painter.font()
+            font.setPixelSize(12)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, str(notes))
         painter.setFont(option.font)
         painter.setPen(QColor(color("#4c535d")))
         painter.drawText(QRect(rect.left(), rect.bottom()-23, rect.width(), 20),

@@ -59,6 +59,10 @@ class FileOpener(QObject):
         if self.window is None or self.window.closing or not self.pending:
             return
         paths, self.pending = self.pending, []
+        if all(Path(path).suffix.lower() == ".pdf" for path in paths):
+            # Opening PDFs from the system is a viewing task; the import pane would only
+            # take room. Other formats keep it open so a failed conversion stays visible.
+            self.window.collapse_sources()
         self.window.import_files(paths)
         if self.window.isMinimized():
             self.window.showNormal()

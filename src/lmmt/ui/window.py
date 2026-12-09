@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QListWidgetItem, QPushButton, QSplitter, QLabel, QScrollArea,
     QFileDialog, QProgressBar, QComboBox, QMenu, QMessageBox, QToolBar, QDialog, QAbstractItemView,
-    QInputDialog, QLineEdit, QApplication,
+    QInputDialog, QLineEdit, QApplication, QToolButton,
 )
 from lmmt.branding import WINDOW_TITLE, APP_NAME, app_icon
 from lmmt.conversion.legacy import SUPPORTED_EXTENSIONS
@@ -25,12 +25,14 @@ from lmmt.history import History
 from lmmt.export.pdf import export_pdf
 from lmmt.ui.canvas import PageCanvas, TextDialog
 from lmmt.ui.signatures import SignatureDialog
-from lmmt.editing.elements import make_element, element_data, update_element, delete_element
+from lmmt.editing.elements import (make_element, element_data, update_element, delete_element,
+                                   note_count, NOTE_FILL)
 from lmmt.editing import add_annotation
 from lmmt.editing.assets import image_snapshot, SignatureStore
-from lmmt.ui.chrome import icon, ui_font, window_style, ThumbnailDelegate
+from lmmt.ui.chrome import icon, ui_font, window_style, ThumbnailDelegate, NOTE_ROLE
 from lmmt.ui import theme
 from lmmt.ui.context import ContextToolbar
+from lmmt.ui.navigation import PageCounter, FindBar, Finder
 from lmmt.ui.scrolling import DocumentScroll
 from lmmt.editing.geometry import centred_anchor, rotated_about_center, insertion_size
 
@@ -67,6 +69,8 @@ class MainWindow(QMainWindow):
         self.import_pool.setMaxThreadCount(1)
         self.render_pool = QThreadPool(self)
         self.render_pool.setMaxThreadCount(1)
+        self.find_pool = QThreadPool(self)
+        self.find_pool.setMaxThreadCount(1)
         self.pending = deque()
         self.import_task = None
         self.retry_passwords = {}
@@ -142,7 +146,28 @@ class MainWindow(QMainWindow):
         self.context.changed.connect(self.change_selected_properties)
         self.context.tool_changed.connect(self.change_markup_settings)
         self.context.delete_requested.connect(lambda: self.preview.delete_selected())
-        controls.addWidget(self.context, 1)
+        self.bar_layout = controls
+        controls.insertStretch(0, 1)
+        controls.addWidget(self.context)
+        # Page counter and search sit in the middle, and make way for the editing controls.
+        self.navigation = QWidget()
+        self.navigation.setObjectName("contextGroup")
+        nav = QHBoxLayout(self.navigation)
+        nav.setContentsMargins(0, 0, 0, 0)
+        nav.setSpacing(6)
+        self.page_counter = PageCounter()
+        self.find_button = QToolButton()
+        self.find_button.setIcon(icon("search"))
+        self.find_button.setIconSize(QSize(18, 18))
+        self.find_button.setToolTip("Find in document (Ctrl+F)")
+        self.find_button.setAccessibleName("Find in document")
+        self.find_button.setCheckable(True)
+        nav.addWidget(self.page_counter)
+        nav.addWidget(self.find_button)
+        controls.addWidget(self.navigation)
+        controls.addStretch(1)
+        self.page_counter.go_to.connect(self._go_to_row)
+        self.find_button.clicked.connect(lambda checked: self.open_find() if checked else self.close_find())
         self.zoom = QComboBox()
         self.zoom.addItems(["Fit page", "50%", "75%", "100%", "125%", "150%", "200%"])
         self.zoom.setToolTip("Zoom / fit to page")
@@ -150,6 +175,16 @@ class MainWindow(QMainWindow):
         self.zoom.currentIndexChanged.connect(self._request_preview)
         controls.addWidget(self.zoom)
         layout.addWidget(self.context_surface)
+        self.find_bar = FindBar()
+        self.find_bar.hide()
+        layout.addWidget(self.find_bar)
+        self.finder = Finder(self.find_pool)
+        self.find_bar.query_changed.connect(lambda text: self._run_find())
+        self.find_bar.next_requested.connect(lambda: self.finder.step(1))
+        self.find_bar.previous_requested.connect(lambda: self.finder.step(-1))
+        self.find_bar.closed.connect(self.close_find)
+        self.finder.changed.connect(self._find_changed)
+        self.find_signature = None
         self.empty_preview = self._make_canvas(None)
         self.preview = self.empty_preview
         self.scroll = DocumentScroll(self._make_canvas)
@@ -157,6 +192,7 @@ class MainWindow(QMainWindow):
         self.empty_preview.setText("")
         self.empty_preview.hide()
         self.scroll.visible_page.connect(self._visible_page_changed)
+        self.scroll.zoom_step.connect(self._wheel_zoom)
         layout.addWidget(self.scroll)
         self.splitter.addWidget(right)
         self.splitter.setSizes([250, 140, 840])
@@ -274,6 +310,7 @@ class MainWindow(QMainWindow):
                 ("Zoom in", (QKeySequence.StandardKey.ZoomIn, "Ctrl+="), lambda: self.step_zoom(1)),
                 ("Zoom out", QKeySequence.StandardKey.ZoomOut, lambda: self.step_zoom(-1)),
                 ("Fit page", "Ctrl+0", lambda: self.zoom.setCurrentIndex(0)),
+                ("Find", QKeySequence.StandardKey.Find, self.open_find),
                 ("Next page", "Ctrl+PgDown", lambda: self.step_page(1)),
                 ("Previous page", "Ctrl+PgUp", lambda: self.step_page(-1))):
             keys = []
@@ -306,6 +343,11 @@ class MainWindow(QMainWindow):
                        (len(areas)-1 if current is None else (current+step) % len(areas))]
         target.setFocus(Qt.FocusReason.ShortcutFocusReason)
         self.statusBar().showMessage(target.accessibleName() or "Tools")
+
+    def _wheel_zoom(self, steps):
+        if self.document.pages:
+            for _ in range(abs(steps)):
+                self.step_zoom(1 if steps > 0 else -1)
 
     def step_zoom(self, step):
         index = self.zoom.currentIndex()
@@ -345,6 +387,7 @@ class MainWindow(QMainWindow):
             ("import", "folder-input", "Import - show / hide source files", self.toggle_sources),
             None,
             ("text", "type", "Add text", lambda: self.set_edit_mode("text")),
+            ("note", "sticky-note", "Add post-it note", lambda: self.set_edit_mode("note")),
             ("image", "image-plus", "Add image", lambda: self.set_edit_mode("image")),
             ("signature", "signature", "Add signature", lambda: self.set_edit_mode("signature")),
             ("highlight", "highlighter", "Highlight - drag over PDF text or choose Rectangle (Esc to select)", lambda: self.set_edit_mode("highlight")),
@@ -368,7 +411,7 @@ class MainWindow(QMainWindow):
             action.setToolTip(tooltip)
             action.setObjectName("tool_"+key)
             action.setEnabled(callback is not None)
-            if key in ("import", "text", "image", "signature", "highlight", "draw"):
+            if key in ("import", "text", "note", "image", "signature", "highlight", "draw"):
                 action.setCheckable(True)
                 action.setChecked(key == "import")
             if callback:
@@ -376,8 +419,13 @@ class MainWindow(QMainWindow):
             self.rail.addAction(action)
             self.rail_actions[key] = action
             self.rail.widgetForAction(action).setFixedSize(34, 34)
-        self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "image", "signature", "highlight", "draw")}
+        self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "note", "image", "signature", "highlight", "draw")}
         self.save_button = self.rail.widgetForAction(self.rail_actions["save"])
+
+    def collapse_sources(self):
+        """Hide the import pane (used when the system opens PDFs straight into the viewer)."""
+        if not self.source_panel.isHidden():
+            self.toggle_sources()
 
     def toggle_sources(self):
         visible = self.source_panel.isHidden()
@@ -398,6 +446,15 @@ class MainWindow(QMainWindow):
         self.source_layout.setStretch(0, 1 if empty else 0)
         self.drop_zone.setMinimumHeight(100)
         self.drop_zone.setMaximumHeight(16777215 if empty else 110)
+        row = self.thumbnails.currentRow()
+        self.page_counter.set_state(row if row >= 0 else None, len(self.document.pages))
+        self.find_button.setEnabled(bool(self.document.pages))
+        if self.find_bar.isVisible():
+            if not self.document.pages:
+                self.close_find()
+            elif self.find_signature != tuple((p.id, p.source_id, p.source_page_index)
+                                              for p in self.document.pages):
+                self._run_find()
         self.rail_actions["undo"].setEnabled(self.history.can_undo)
         self.rail_actions["redo"].setEnabled(self.history.can_redo)
         self.rail_actions["stamp"].setEnabled(bool(self.document.pages))
@@ -527,6 +584,7 @@ class MainWindow(QMainWindow):
         self.thumbnails.scrollToItem(self.thumbnails.item(row))
         self.thumbnails.blockSignals(False)
         self.scroll.active_id = self.document.pages[row].id
+        self.page_counter.set_state(row, len(self.document.pages))
         self._highlight_sources()
         self._request_preview()
 
@@ -705,6 +763,7 @@ class MainWindow(QMainWindow):
             else:
                 bitmap, geometry, text_map = image
                 canvas.set_page(bitmap, geometry, self.document.pages[row], text_map)
+                canvas.set_find(self.finder.for_page(key[0]))
                 canvas.mode = self.edit_mode
                 canvas.setEnabled(True)
             if canvas is self.preview:
@@ -868,7 +927,10 @@ class MainWindow(QMainWindow):
         item.setToolTip(f"{source.original_path.name} | Page {page.source_page_index + 1}")
         rotation = f", rotated {page.rotation} degrees" if page.rotation else ""
         notes = len(page.annotations)
+        postits = note_count(page)
+        item.setData(NOTE_ROLE, postits)
         edits = f", {notes} edit{'s' if notes != 1 else ''}" if notes else ""
+        edits += f", {postits} post-it note{'s' if postits != 1 else ''}" if postits else ""
         item.setData(Qt.ItemDataRole.AccessibleTextRole,
                      f"Page {index + 1} of {total}: {source.original_path.name}, "
                      f"page {page.source_page_index + 1}{rotation}{edits}")
@@ -1153,7 +1215,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Output failed", error)
 
     def set_edit_mode(self, mode):
-        if mode not in ("select", "text", "image", "signature", "highlight", "draw"):
+        if mode not in ("select", "text", "note", "image", "signature", "highlight", "draw"):
             return
         if mode in ("highlight","draw") and self.edit_mode == mode:
             mode = "select"
@@ -1239,6 +1301,15 @@ class MainWindow(QMainWindow):
                 return
             properties = dialog.properties()
             kind, width, height = "text", 180, 60
+        elif self.edit_mode == "note":
+            properties = dict(text="", font="Helvetica", size=12, color="#000000",
+                              align="left", bold=False, italic=False, fill=NOTE_FILL)
+            dialog = TextDialog(properties, self, "Post-it note")
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                self.set_edit_mode("select")
+                return
+            properties = dict(dialog.properties(), fill=NOTE_FILL)
+            kind, width, height = "text", 170, 150
         elif self.edit_mode in ("image", "signature") and self.pending_asset:
             encoded, (w, h) = self.pending_asset
             width, height = 180, 180*h/w
@@ -1261,6 +1332,71 @@ class MainWindow(QMainWindow):
             self.preview.setFocus()
         self._update_context()
 
+    def _go_to_row(self, row):
+        if 0 <= row < len(self.document.pages):
+            self.thumbnails.setCurrentRow(row)
+
+    def _arrange_bar(self):
+        """Centre the page counter and search; with editing controls shown, move them right."""
+        active = self.context.has_controls()
+        for index, stretch in enumerate((0 if active else 1, 1 if active else 0, 0, 0 if active else 1, 0)):
+            self.bar_layout.setStretch(index, stretch)
+
+    def open_find(self):
+        if not self.document.pages:
+            self.find_button.setChecked(False)
+            return
+        self.find_button.setChecked(True)
+        self.find_bar.open()
+        if self.find_bar.field.text():
+            self._run_find()
+
+    def close_find(self):
+        self.find_bar.hide()
+        self.find_button.setChecked(False)
+        self.find_signature = None
+        self.finder.clear()
+        self.preview.setFocus()
+
+    def _find_pages(self):
+        sources = {s.id: s for s in self.document.sources}
+        return [(p.id, sources[p.source_id].pdf_path, p.source_page_index) for p in self.document.pages]
+
+    def _run_find(self):
+        if not self.find_bar.isVisible():
+            return
+        self.find_signature = tuple((p.id, p.source_id, p.source_page_index) for p in self.document.pages)
+        self.finder.search(self.find_bar.field.text(), self._find_pages(), self.scroll.active_id)
+
+    def _find_changed(self):
+        self.find_bar.set_status(self.finder.status())
+        enabled = bool(self.finder.matches)
+        self.find_bar.previous.setEnabled(enabled)
+        self.find_bar.next.setEnabled(enabled)
+        for page_id, canvas in self.scroll.canvases.items():
+            canvas.set_find(self.finder.for_page(page_id))
+        match = self.finder.current_match()
+        if match:
+            self._reveal_match(match[0], match[1])
+
+    def _reveal_match(self, page_id, rects):
+        from lmmt.rendering.pdfium import page_geometry
+        row = self._row_for_id(page_id)
+        index = self.scroll.index(page_id)
+        if row is None or index is None or index >= len(self.scroll.boxes):
+            return
+        page = self.document.pages[row]
+        source = next(s for s in self.document.sources if s.id == page.source_id)
+        try:
+            geometry = page_geometry(source.pdf_path, page.source_page_index, page.rotation)
+        except Exception:
+            return
+        left, bottom, right, top = rects[0]
+        view_y = min(geometry.to_view(left, top)[1], geometry.to_view(right, bottom)[1])
+        scale = self.scroll.boxes[index][1]/max(1, geometry.size[1])
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(round(self.scroll.positions[index]+view_y*scale-self.scroll.viewport().height()/3))
+
     @Slot()
     def _update_context(self):
         if not hasattr(self, "context") or not hasattr(self, "preview"):
@@ -1275,6 +1411,7 @@ class MainWindow(QMainWindow):
             self._context_state = state
             self.context.refresh(annotation, element_data(annotation) if annotation else None,
                                  self.preview.geometry, self.edit_mode, self.tool_settings)
+            self._arrange_bar()
 
     def change_selected_properties(self, changes):
         row = self._row_for_id(self.preview.page_id)

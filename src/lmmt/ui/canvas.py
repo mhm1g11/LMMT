@@ -15,9 +15,9 @@ from lmmt.editing.markup import highlight_from_quads, selected_text_quads, ink_f
 
 
 class TextDialog(QDialog):
-    def __init__(self, data, parent=None):
+    def __init__(self, data, parent=None, title="Text"):
         super().__init__(parent)
-        self.setWindowTitle("Text")
+        self.setWindowTitle(title)
         self.resize(420, 270)
         self.color = data["color"]
         self.bold_value = data.get("bold", False)
@@ -226,6 +226,8 @@ class PageCanvas(QGraphicsView):
         self.annotation_state = None
         self.decorations = ()
         self.decoration_item = None
+        self.find_layer = None
+        self.find_state = ()
         self.text_map = ()
         self.markup_settings = {
             "highlight": dict(color="#ffe066", opacity=.4, mode="text"),
@@ -259,6 +261,7 @@ class PageCanvas(QGraphicsView):
         self.annotation_state = None
         self.decorations = ()
         self.decoration_item = None
+        self.find_layer = None
 
     def setText(self, text):
         self.clear()
@@ -293,6 +296,7 @@ class PageCanvas(QGraphicsView):
         self.refresh_elements(page)
         if selected in self.elements:
             self.elements[selected].setSelected(True)
+        self.set_find(self.find_state)
 
     def refresh_elements(self, page):
         if self.page_id != page.id or self.geometry is None:
@@ -316,6 +320,31 @@ class PageCanvas(QGraphicsView):
             self.elements[annotation.id] = item
             item.setSelected(annotation.id == selected)
         self.annotation_state = page.annotations
+
+    def set_find(self, highlights):
+        """Mark search matches: ((rects, is_current), ...) in unrotated PDF coordinates."""
+        self.find_state = highlights
+        if self.geometry is None:
+            return
+        from PySide6.QtWidgets import QGraphicsRectItem
+        if self.find_layer is not None:
+            self.scene().removeItem(self.find_layer)
+            self.find_layer = None
+        if not highlights:
+            return
+        layer = QGraphicsRectItem()
+        layer.setPen(Qt.PenStyle.NoPen)
+        layer.setTransform(QTransform(*self.geometry.scene_matrix()))
+        layer.setZValue(5)
+        for rects, current in highlights:
+            for left, bottom, right, top in rects:
+                box = QGraphicsRectItem(QRectF(left, -top, right-left, top-bottom), layer)
+                box.setPen(QPen(QColor("#ff8800"), 1.5) if current else Qt.PenStyle.NoPen)
+                box.setBrush(QColor(255, 136, 0, 120) if current else QColor(255, 214, 0, 110))
+                box.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        layer.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.scene().addItem(layer)
+        self.find_layer = layer
 
     def set_decorations(self, decorations):
         if self.geometry is None or decorations == self.decorations:

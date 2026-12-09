@@ -20,6 +20,9 @@ class Window:
     def import_files(self, paths):
         self.imported.append(list(paths))
 
+    def collapse_sources(self):
+        self.collapsed = getattr(self, "collapsed", 0)+1
+
     def isMinimized(self):
         return False
 
