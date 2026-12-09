@@ -64,7 +64,12 @@ class FormFillingTests(unittest.TestCase):
         self.click(proxy)
         name.selectAll()
         QTest.keyClicks(self.w.preview.viewport(), "Mats")
-        self.assertEqual(name.text(), "Mats")  # Backspace/typing did not delete page elements.
+        # The window refreshes visible pages many times a second: typing must survive it.
+        deadline = time.monotonic()+.5
+        while time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(.01)
+        self.assertEqual(name.text(), "Mats")
         QTest.keyClick(self.w.preview.viewport(), Qt.Key.Key_Return)
         self.wait(lambda: self.values().get("name") == "Mats")
         self.w.undo()

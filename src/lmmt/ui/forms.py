@@ -99,6 +99,7 @@ class FormLayer(QGraphicsRectItem):
         self.setZValue(-.5)  # Above the page picture, below added text, notes and images.
         self.notifier = _Notifier()
         self.items = []  # (field, item or widget)
+        self.shown = None  # The values last shown; the window refreshes many times a second.
         for field in fields:
             self.items.append((field, self._make(field)))
 
@@ -152,8 +153,18 @@ class FormLayer(QGraphicsRectItem):
         return self._proxy(field, edit)
 
     def set_values(self, values):
-        """Show the Document's values, falling back to what the PDF itself holds."""
+        """Show the Document's values, falling back to what the PDF itself holds.
+
+        A field being typed in is never overwritten: its text is committed on Enter or
+        when it loses focus, and only then does the Document hold the new value."""
+        if values == self.shown:
+            return
+        before, self.shown = self.shown or {}, dict(values)
         for field, item in self.items:
+            name = field["name"]
+            if (not isinstance(item, TickItem) and item.hasFocus()
+                    and before.get(name) == values.get(name)):
+                continue  # Unchanged in the Document: keep what is being typed.
             value = values.get(field["name"], field["value"])
             if isinstance(item, TickItem):
                 item.set_value(value)
