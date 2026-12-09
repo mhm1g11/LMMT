@@ -23,10 +23,10 @@ from lmmt.document.organisation import (
 )
 from lmmt.history import History
 from lmmt.export.pdf import export_pdf
-from lmmt.ui.canvas import PageCanvas, TextDialog
+from lmmt.ui.canvas import PageCanvas
 from lmmt.ui.signatures import SignatureDialog
 from lmmt.editing.elements import (make_element, element_data, update_element, delete_element,
-                                   note_count, NOTE_FILL)
+                                   note_count, NOTE_FILL, NOTE_TEXT)
 from lmmt.editing import add_annotation
 from lmmt.editing.assets import image_snapshot, SignatureStore
 from lmmt.ui.chrome import icon, ui_font, window_style, ThumbnailDelegate, NOTE_ROLE
@@ -1292,23 +1292,15 @@ class MainWindow(QMainWindow):
             placement = self.preview.sceneRect()
         if centered:
             x, y = self.preview.geometry.to_pdf(placement.center().x(), placement.center().y())
+        # Text and notes are typed straight into the page; there is no dialog.
+        typed = self.edit_mode in ("text", "note")
         if self.edit_mode == "text":
             properties = dict(text="Text", font="Helvetica", size=12, color="#000000",
                               align="left", bold=False, italic=False)
-            dialog = TextDialog(properties, self)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                self.set_edit_mode("select")
-                return
-            properties = dialog.properties()
             kind, width, height = "text", 180, 60
         elif self.edit_mode == "note":
-            properties = dict(text="", font="Helvetica", size=12, color="#000000",
+            properties = dict(text="", font="Helvetica", size=12, color=NOTE_TEXT,
                               align="left", bold=False, italic=False, fill=NOTE_FILL)
-            dialog = TextDialog(properties, self, "Post-it note")
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                self.set_edit_mode("select")
-                return
-            properties = dict(dialog.properties(), fill=NOTE_FILL)
             kind, width, height = "text", 170, 150
         elif self.edit_mode in ("image", "signature") and self.pending_asset:
             encoded, (w, h) = self.pending_asset
@@ -1330,6 +1322,8 @@ class MainWindow(QMainWindow):
             self.preview.scene().clearSelection()
             item.setSelected(True)
             self.preview.setFocus()
+            if typed:
+                self.preview.start_editing(element.id, new=True, select_all=True)
         self._update_context()
 
     def _go_to_row(self, row):

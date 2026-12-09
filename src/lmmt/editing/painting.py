@@ -5,7 +5,9 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFont, QColor, QImage, QTextDocument, QTextOption, QPainterPath, QPainter, QPen
 
 
-NOTE_PADDING = 8
+NOTE_PADDING = 11
+NOTE_RADIUS = 6
+NOTE_INSET = (3, 2, 3, 7)  # left, top, right, bottom: room for the shadow
 
 
 def text_document(data):
@@ -35,7 +37,24 @@ def text_document(data):
     return document
 
 
-def paint_element(painter, kind, data, document=None, image=None):
+def note_paper(data):
+    """The sheet itself, inset so its soft shadow stays inside the element box."""
+    left, top, right, bottom = NOTE_INSET
+    return QRectF(left, top, max(1, data["width"]-left-right), max(1, data["height"]-top-bottom))
+
+
+def paint_note_paper(painter, data):
+    """Soft pastel sheet with rounded corners and a gentle layered shadow."""
+    paper = note_paper(data)
+    painter.setPen(Qt.PenStyle.NoPen)
+    for grow, alpha in ((3.0, 9), (2.0, 13), (1.0, 18)):
+        painter.setBrush(QColor(0, 0, 0, alpha))
+        painter.drawRoundedRect(paper.adjusted(-grow*.6, grow*.2, grow*.6, grow*1.4), NOTE_RADIUS+grow, NOTE_RADIUS+grow)
+    painter.setBrush(QColor(data["fill"]))
+    painter.drawRoundedRect(paper, NOTE_RADIUS, NOTE_RADIUS)
+
+
+def paint_element(painter, kind, data, document=None, image=None, text=True):
     painter.save()
     painter.setOpacity(painter.opacity() * data.get("opacity", 1))
     rect = QRectF(0, 0, data["width"], data["height"])
@@ -54,15 +73,13 @@ def paint_element(painter, kind, data, document=None, image=None):
         padding = 0
         if "fill" in data:
             padding = NOTE_PADDING
-            painter.fillRect(rect, QColor(data["fill"]))
-            # A slightly darker lower edge reads as paper lying on the page.
-            painter.fillRect(QRectF(0, data["height"]-2, data["width"], 2),
-                             QColor(data["fill"]).darker(112))
+            paint_note_paper(painter, data)
             painter.translate(padding, padding)
-        # 64 layout units per PDF unit support fractional sizes on any paint device.
-        painter.scale(1/64, 1/64)
-        document.drawContents(painter, QRectF(0, 0, max(1, data["width"]-2*padding)*64,
-                                              max(1, data["height"]-2*padding)*64))
+        if text:
+            # 64 layout units per PDF unit support fractional sizes on any paint device.
+            painter.scale(1/64, 1/64)
+            document.drawContents(painter, QRectF(0, 0, max(1, data["width"]-2*padding)*64,
+                                                  max(1, data["height"]-2*padding)*64))
     else:
         image = image if image is not None else QImage.fromData(base64.b64decode(data["image_base64"]))
         if image.isNull():

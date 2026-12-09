@@ -7,7 +7,8 @@ from dataclasses import replace
 from lmmt.document import Annotation
 
 KINDS = {"text", "image", "signature", "highlight", "ink"}
-NOTE_FILL = "#ffe566"
+NOTE_FILL = "#fff0a3"
+NOTE_TEXT = "#3b3820"
 
 
 def element_data(annotation):

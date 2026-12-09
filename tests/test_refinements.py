@@ -14,7 +14,6 @@ from lmmt.conversion.errors import UnsupportedFormatError,ConversionError
 from lmmt.editing.geometry import insertion_size
 from lmmt.editing.elements import element_data
 from lmmt.ui.window import MainWindow
-from lmmt.ui.canvas import TextDialog
 from lmmt.ui.values import ValueSlider
 
 
@@ -57,12 +56,7 @@ class RefinementTests(unittest.TestCase):
                 self.assertFalse(w.scroll.empty_logo.isVisible())
                 original_rect=w._visible_page_rect()
                 values=dict(text="Black text",font="Arial",size=12,color="#000000",align="left",bold=False,italic=False)
-                # Reproduce the modal-dialog race: visible geometry disappears at confirmation.
-                def confirm(dialog):
-                    w._visible_page_rect=lambda:QRectF()
-                    return QDialog.DialogCode.Accepted
-                with patch("lmmt.ui.window.TextDialog.exec",confirm),patch("lmmt.ui.window.TextDialog.properties",return_value=values):
-                    w.set_edit_mode("text")
+                w.set_edit_mode("text")
                 data=element_data(w.document.pages[0].annotations[0])
                 self.assertGreater(data["width"],0)
                 self.assertGreater(data["height"],0)
@@ -74,10 +68,6 @@ class RefinementTests(unittest.TestCase):
                 w.context.size.setValue(18)
                 self.assertEqual(element_data(w.document.pages[0].annotations[0])["size"],18)
                 self.assertGreaterEqual(w.zoom.width(),120)
-                dialog=TextDialog(values,w)
-                self.assertEqual(dialog.properties()["color"],"#000000")
-                self.assertEqual(dialog.text.textColor().name(),"#000000")
-                dialog.close()
                 w._visible_page_rect=lambda:original_rect
                 w.delete_selected_pages()
                 self.wait(lambda:w.scroll.empty_logo.isVisible())
