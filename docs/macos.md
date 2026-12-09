@@ -20,10 +20,9 @@ applies to the Python environment, which is why it lives in `.venv.nosync`.
 `LMPT-macOS.spec` reuses the Windows launcher and assets, excludes the Windows-only
 Office COM modules and adds `src/lmmt/ui/assets/app.icns` (regenerate with
 `python tools/build_brand_assets.py --icns-only`). Word, Excel and
-PowerPoint files are converted with LibreOffice when installed, which asks nothing.
-Otherwise Microsoft Office for Mac is used: macOS asks whether LMPT! may control each
-app, and Office may ask for access to the conversion files. Files with macros need
-LibreOffice. PDFs and
+PowerPoint files are converted with LibreOffice (free, from libreoffice.org),
+which asks no permissions. Microsoft Office for Mac is not driven, because macOS
+and Office would ask for permissions on every conversion. PDFs and
 images need nothing extra. The build targets the Mac it runs on: Apple silicon (arm64) in CI. Intel Macs
 need a build made on an Intel Mac (or under Rosetta with an x86_64 Python).
 

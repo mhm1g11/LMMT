@@ -455,92 +455,39 @@ def convert_to_pdf(
         | POWERPOINT_EXTENSIONS
     ):
 
-        office_error = None
-
-        # On Windows, try Microsoft Office first.
-        if os.name == "nt":
-
+        # LibreOffice first everywhere: it is silent, free and needs no permissions.
+        libre_error = None
+        if find_libreoffice():
             try:
-
-                if ext in WORD_EXTENSIONS:
-
-                    convert_word_with_office(
-                        source,
-                        target_pdf,
-                    )
-
-                elif ext in EXCEL_EXTENSIONS:
-
-                    convert_excel_with_office(
-                        source,
-                        target_pdf,
-                    )
-
-                else:
-
-                    convert_powerpoint_with_office(
-                        source,
-                        target_pdf,
-                    )
-
+                convert_with_libreoffice(source, target_pdf)
                 return
-
             except Exception as exc:
+                libre_error = exc
+                target_pdf.unlink(missing_ok=True)
 
-                office_error = exc
+        # Windows can also use Microsoft Office, which runs silently there.
+        if os.name == "nt":
+            try:
+                if ext in WORD_EXTENSIONS:
+                    convert_word_with_office(source, target_pdf)
+                elif ext in EXCEL_EXTENSIONS:
+                    convert_excel_with_office(source, target_pdf)
+                else:
+                    convert_powerpoint_with_office(source, target_pdf)
+                return
+            except Exception as exc:
+                target_pdf.unlink(missing_ok=True)
+                if libre_error is not None:
+                    raise RuntimeError(
+                        f"Could not convert {source.name}.\n\n"
+                        f"LibreOffice error:\n{libre_error}\n\n"
+                        f"Microsoft Office error:\n{exc}") from exc
+                raise
 
-        # On a Mac, LibreOffice converts silently; Office asks for permissions,
-        # so it is used only without LibreOffice or when LibreOffice fails.
-        elif sys.platform == "darwin" and not _libreoffice_succeeds(source, target_pdf):
-
-            target_pdf.unlink(missing_ok=True)
-            app = macoffice.office_app_for(ext)
-
-            if app:
-
-                try:
-
-                    macoffice.convert(source, target_pdf, app)
-
-                    return
-
-                except Exception as exc:
-
-                    office_error = exc
-
-        elif sys.platform == "darwin":
-
-            return  # LibreOffice already produced the PDF.
-
-        target_pdf.unlink(missing_ok=True)  # A failed export may leave a partial PDF.
-
-        # If Microsoft Office fails,
-        # try LibreOffice.
-        try:
-
-            convert_with_libreoffice(
-                source,
-                target_pdf,
-            )
-
-            return
-
-        except Exception as lo_exc:
-
-            if office_error is not None:
-
-                raise RuntimeError(
-                    f"Could not convert {source.name}.\n\n"
-                    f"Microsoft Office error:\n"
-                    f"{office_error}\n\n"
-                    f"LibreOffice error:\n"
-                    f"{lo_exc}"
-                ) from lo_exc
-
-            if sys.platform == "darwin" and not find_libreoffice():
-                raise RuntimeError(macoffice.missing_message(ext)) from lo_exc
-
-            raise
+        # On a Mac, Office would ask the user for permissions, so it is not driven.
+        if libre_error is not None:
+            raise libre_error
+        raise RuntimeError(macoffice.missing_message(ext))
 
     raise RuntimeError(
         f"Unsupported file type: "

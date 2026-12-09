@@ -86,8 +86,10 @@ class MacOfficeTests(unittest.TestCase):
         with patch.object(sys, "platform", "darwin"), patch.object(legacy.os, "name", "posix"), \
                 patch.object(macoffice, "APPLICATIONS", (self.root,)), \
                 patch.object(legacy, "find_libreoffice", return_value=None):
-            with self.assertRaisesRegex(RuntimeError, "needs Microsoft PowerPoint or LibreOffice"):
-                legacy.convert_to_pdf(slides, self.target)
+            with patch.object(macoffice, "convert") as office:
+                with self.assertRaisesRegex(RuntimeError, "needs LibreOffice"):
+                    legacy.convert_to_pdf(slides, self.target)
+            office.assert_not_called()  # Office is never driven on a Mac: it asks permissions.
 
 
 if __name__ == "__main__":

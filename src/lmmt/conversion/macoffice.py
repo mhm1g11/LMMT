@@ -87,16 +87,9 @@ def office_app_for(extension):
 
 
 def missing_message(extension):
-    """What a Mac without a usable converter needs for this file."""
-    extension = extension.lower()
-    free = "LibreOffice (free, from libreoffice.org)"
-    if extension in MACRO_EXTENSIONS:
-        return (f"Files with macros are not opened in Microsoft Office. Install {free}, "
-                "or save a copy without macros.")
-    for name, extensions in APPS.items():
-        if extension in extensions:
-            return f"Converting this file needs {name} or {free}."
-    return f"Converting this file needs {free}."
+    """What a Mac without LibreOffice needs to convert an Office file."""
+    return ("Converting Word, Excel and PowerPoint files needs LibreOffice, which is free: "
+            "download it from libreoffice.org, install it, then import the file again.")
 
 
 def convert(source, target_pdf, app):
