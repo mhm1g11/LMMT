@@ -39,6 +39,7 @@ class Workspace:
         self._temporary = TemporaryDirectory(prefix="lmmt_")
         self.path = Path(self._temporary.name)
         self.protected_paths = set()
+        self.encrypted_originals = set()  # Saving over these would drop their password.
         self._blank = None
 
     def import_file(self, path, with_sizes=False, password=None):
@@ -74,6 +75,7 @@ class Workspace:
                         raise PasswordRequiredError("That password is not correct")
             if locked:
                 remove_encryption(target, password)
+                self.encrypted_originals.add(original)
             edits = None
             if original.suffix.lower() == ".pdf":
                 from lmmt.conversion.editable import extract_edits

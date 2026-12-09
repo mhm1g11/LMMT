@@ -153,7 +153,7 @@ class LargeWindowTests(unittest.TestCase):
         text = w.thumbnails.item(1).data(Qt.ItemDataRole.AccessibleTextRole)
         self.assertEqual(text, "Page 2 of 300: many.pdf, page 2")
         names = {w.rail.widgetForAction(a).accessibleName() for a in w.rail_actions.values()}
-        self.assertTrue({"Import", "Add text", "Undo", "Redo", "Save PDF"} <= names)
+        self.assertTrue({"Import", "Add text", "Undo", "Redo", "Save"} <= names)
         w.step_zoom(1)
         self.assertEqual(w.zoom.currentText(), "100%")
         w.step_zoom(1)

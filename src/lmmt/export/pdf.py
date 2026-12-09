@@ -5,13 +5,14 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-def export_pdf(document, destination, page_ids=None, protected_paths=(), password=None):
+def export_pdf(document, destination, page_ids=None, protected_paths=(), password=None,
+               replaceable=None):
     from pypdf import PdfReader, PdfWriter
     from lmmt.document.organisation import selected_pages
 
     if password is not None and not password:
         raise ValueError("A password cannot be empty")
-    destination = checked_destination(document, destination, protected_paths)
+    destination = checked_destination(document, destination, protected_paths, replaceable)
     pages = document.pages if page_ids is None else selected_pages(document, page_ids)
     if not pages:
         raise ValueError("Select at least one page to export")
@@ -80,11 +81,21 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
             temporary.unlink(missing_ok=True)
 
 
-def checked_destination(document, destination, protected_paths=()):
-    """Shared source/alias guard for every save workflow."""
+def checked_destination(document, destination, protected_paths=(), replaceable=None):
+    """Shared source/alias guard for every save workflow.
+
+    replaceable is the one opened PDF the user chose to save back to ("Save"). It may be
+    overwritten, because export reads only the session's working copies; working copies
+    themselves are never replaceable."""
     destination = Path(destination).resolve()
     protected = set(Path(p).resolve() for p in protected_paths)
     protected.update(p for s in document.sources for p in (s.original_path, s.pdf_path))
+    if replaceable is not None:
+        replaceable = Path(replaceable).resolve()
+        working = {s.pdf_path for s in document.sources}
+        if replaceable not in working and not any(
+                replaceable.exists() and w.exists() and replaceable.samefile(w) for w in working):
+            protected.discard(replaceable)
     for path in protected:
         if destination == path or (destination.exists() and path.exists()
                                    and destination.samefile(path)):

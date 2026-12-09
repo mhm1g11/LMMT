@@ -18,6 +18,8 @@
 - Printing and compression consume an exported document snapshot, including all edits.
 - Compression must preserve text/vector content and masks; never rasterize pages.
 - Guard every save against source/working paths and aliases; write atomically.
+  Exception: Save may atomically replace the one opened PDF (MainWindow.home_path,
+  passed as replaceable); working copies are never replaceable. Save As moves home.
 - Keep continuous-page canvases bounded to the viewport and a small prefetch margin.
 
 - Public v2 branding is Let Me PDF This! (LMPT!). Keep the internal lmmt package,

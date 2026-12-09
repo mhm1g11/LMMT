@@ -97,6 +97,7 @@ class MainWindow(QMainWindow):
         self.importing_quietly = False
         self.close_after_save = False
         self.autosave_task = None
+        self.home_path = None  # The opened PDF that Save writes back to.
         self.converter_needed = []  # Office files waiting for the converter download.
         self.converter_offered = False
         from lmmt.ui.recovery import AUTOSAVE_SECONDS
@@ -236,6 +237,13 @@ class MainWindow(QMainWindow):
 
     def _menus(self):
         """Native menu bar; macOS moves About into the application menu itself."""
+        files = self.menuBar().addMenu("&File")
+        for text, shortcut, callback in (
+                ("Save", QKeySequence.StandardKey.Save, lambda: self.save_pdf(False)),
+                ("Save As...", QKeySequence.StandardKey.SaveAs, self.save_as)):
+            item = files.addAction(text)
+            item.setShortcut(shortcut)
+            item.triggered.connect(callback)
         appearance = self.menuBar().addMenu("&View").addMenu("Appearance")
         group = QActionGroup(self)
         self.appearance_actions = {}
@@ -412,7 +420,7 @@ class MainWindow(QMainWindow):
             ("redo", "redo-2", "Redo (Ctrl+Shift+Z)", self.redo),
             None,
             ("print", "printer", "Print (Ctrl+P)", self.print_pdf),
-            ("save", "save", "Save PDF (Ctrl+S)", lambda: self.save_pdf(False)),
+            ("save", "save", "Save (Ctrl+S)", lambda: self.save_pdf(False)),
             ("compress", "file-archive", "Save compressed PDF", self.compress_pdf),
             ("protect", "lock", "Save password-protected PDF", self.save_protected_pdf),
         ]
@@ -542,6 +550,13 @@ class MainWindow(QMainWindow):
             source, count, sizes, edits = result
             self.page_sizes.update({(source.id, i): tuple(map(float, size)) for i,size in enumerate(sizes)})
             item.setData(Qt.ItemDataRole.UserRole, source.id)
+            # The first PDF opened into an empty window is the file Save writes back to.
+            if (self.home_path is None and not self.document.pages
+                    and source.original_path.suffix.lower() == ".pdf"
+                    and source.original_path not in self.workspace.encrypted_originals
+                    and source.original_path.parent != self._recovery_folder()):
+                self.home_path = source.original_path
+                self.setWindowFilePath(str(self.home_path))
             # Opening a file is not a change that needs saving.
             self.importing_quietly = not self.unsaved
             try:
@@ -936,7 +951,7 @@ class MainWindow(QMainWindow):
         if clicked is save:
             if self.export_task:
                 return False
-            path = self._ask_save_path("Save PDF")
+            path = self.home_path or self._ask_save_path("Save PDF")
             if path:
                 self.close_after_save = True
                 self.export_to(path)
@@ -1239,7 +1254,7 @@ class MainWindow(QMainWindow):
         for text, shortcut, callback in (
                 ("Print", "Ctrl+P", self.print_pdf),
                 ("Undo", "Ctrl+Z", self.undo), ("Redo", "Ctrl+Shift+Z", self.redo),
-                ("Redo", "Ctrl+Y", self.redo), ("Save PDF", "Ctrl+S", lambda: self.save_pdf(False))):
+                ("Redo", "Ctrl+Y", self.redo)):
             a = QAction(text, self)
             a.setShortcut(shortcut)
             a.triggered.connect(callback)
@@ -1273,9 +1288,24 @@ class MainWindow(QMainWindow):
         ids = tuple(self.selected_page_ids()) if extract else None
         if extract and not ids:
             return
+        if not extract and self.home_path is not None:
+            self.export_to(self.home_path)  # Save back to the PDF that was opened.
+            return
         path = self._ask_save_path("Extract pages" if extract else "Save PDF")
         if path:
             self.export_to(path, ids)
+
+    def save_as(self):
+        if self.export_task or not self.document.pages:
+            return
+        path = self._ask_save_path("Save As")
+        if path:
+            self.export_to(path)
+
+    @staticmethod
+    def _recovery_folder():
+        from lmmt.ui.recovery import recovery_dir
+        return recovery_dir().resolve()
 
     def _ask_save_path(self, title):
         path, _ = QFileDialog.getSaveFileName(self, title, "", "PDF (*.pdf)")
@@ -1302,8 +1332,11 @@ class MainWindow(QMainWindow):
             return
         document = self.document
         protected = tuple(self.workspace.protected_paths)
-        task = Task(str(path), lambda: export_pdf(document, path, ids, protected, password))
+        replaceable = self.home_path if ids is None else None
+        task = Task(str(path), lambda: export_pdf(document, path, ids, protected, password,
+                                                  replaceable))
         task.snapshot = document if ids is None else None  # Only a whole save counts as saved.
+        task.password = password
         task.signals.done.connect(self._export_done, Qt.ConnectionType.QueuedConnection)
         self.export_task = task
         task.operation = "Exporting"
@@ -1326,6 +1359,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Could not save PDF", error)
         else:
             self.statusBar().showMessage(f"Saved {path}")
+            if getattr(task, "snapshot", None) is not None:
+                # Save As moves the document to its new file; later saves go there.
+                if getattr(task, "password", None) is None:
+                    self.home_path = Path(path).resolve()
+                    self.setWindowFilePath(str(self.home_path))
             if getattr(task, "snapshot", None) is not None and task.snapshot == self.document:
                 self.unsaved = False
                 self._remove_autosave()

@@ -114,6 +114,10 @@ saving; an already optimised file may show no reduction.
 
 ## Saving, reopening and autosave
 
+Save (Ctrl+S, Cmd+S on a Mac) writes back to the PDF you opened. Save As (Shift+Ctrl+S)
+writes a new file, and later saves go there. A document that did not start from a PDF,
+or started from a password-protected one, asks where to save the first time.
+
 A PDF saved by LMPT! opens in any PDF app with all additions visible. Opened again in
 LMPT!, its text boxes, post-its, pictures, signatures, highlights, drawings, page
 numbers and watermark come back as editable elements (the original page underneath is

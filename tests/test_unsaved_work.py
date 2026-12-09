@@ -80,3 +80,43 @@ class UnsavedWorkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaveInPlaceTests(UnsavedWorkTests):
+    def test_save_writes_back_to_the_opened_pdf_and_save_as_moves_it(self):
+        import pypdfium2
+        from lmmt.export.pdf import export_pdf
+        w = self.w
+        self.assertEqual(w.home_path, self.pdf.resolve())
+        w.set_edit_mode("note")
+        editor = w.preview.elements[w.document.pages[0].annotations[-1].id].editor
+        editor.document().setPlainText("Saved in place")
+        w.preview.finish_editing()
+        self.wait(lambda: w.unsaved and "Saved in place" in str(w.document.pages[0].annotations[-1].payload_json))
+        before = self.pdf.read_bytes()
+        w.save_pdf()
+        self.wait(lambda: w.export_task is None and self.pdf.read_bytes() != before)
+        self.assertFalse(w.unsaved)
+        text = pypdfium2.PdfDocument(str(self.pdf))[0].get_textpage().get_text_range()
+        self.assertIn("Saved in place", text)
+        self.assertIn("Hello", text)
+        # The working copy is untouched, so saving again does not double the note.
+        w.rotate_selected_pages(90)
+        self.wait(lambda: w.unsaved)
+        w.save_pdf()
+        self.wait(lambda: w.export_task is None and not w.unsaved)
+        self.assertEqual(pypdfium2.PdfDocument(str(self.pdf))[0].get_textpage()
+                         .get_text_range().count("Saved in place"), 1)
+        # Save As: later saves go to the new file; the opened one stays as it was.
+        other = self.root / "copy.pdf"
+        with patch.object(MainWindow, "_ask_save_path", return_value=str(other)):
+            w.save_as()
+        self.wait(lambda: w.export_task is None and other.exists())
+        self.assertEqual(w.home_path, other.resolve())
+        # Working copies can never be the target, even when named.
+        with self.assertRaises(ValueError):
+            export_pdf(w.document, w.document.sources[0].pdf_path,
+                       replaceable=w.document.sources[0].pdf_path)
+        # Without being the chosen file, other originals stay protected.
+        with self.assertRaises(ValueError):
+            export_pdf(w.document, self.pdf)
