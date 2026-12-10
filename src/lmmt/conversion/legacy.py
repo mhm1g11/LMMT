@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from lmmt.conversion import macoffice
@@ -424,6 +425,17 @@ def convert_image(
 # GENERAL CONVERSION FUNCTION
 # ============================================================
 
+def _with_one_retry(convert, source, target_pdf, pause=2.0):
+    """Office and LibreOffice can fail while they are still starting up for the first
+    time (or while a synced file is still locked), so a failure gets one more try."""
+    try:
+        convert(source, target_pdf)
+    except Exception:
+        target_pdf.unlink(missing_ok=True)
+        time.sleep(pause)
+        convert(source, target_pdf)
+
+
 def convert_to_pdf(
     source: Path,
     target_pdf: Path
@@ -462,7 +474,7 @@ def convert_to_pdf(
         libre_error = None
         if find_libreoffice():
             try:
-                convert_with_libreoffice(source, target_pdf)
+                _with_one_retry(convert_with_libreoffice, source, target_pdf)
                 return
             except Exception as exc:
                 libre_error = exc
@@ -471,12 +483,10 @@ def convert_to_pdf(
         # Windows can also use Microsoft Office, which runs silently there.
         if os.name == "nt":
             try:
-                if ext in WORD_EXTENSIONS:
-                    convert_word_with_office(source, target_pdf)
-                elif ext in EXCEL_EXTENSIONS:
-                    convert_excel_with_office(source, target_pdf)
-                else:
-                    convert_powerpoint_with_office(source, target_pdf)
+                office = (convert_word_with_office if ext in WORD_EXTENSIONS else
+                          convert_excel_with_office if ext in EXCEL_EXTENSIONS else
+                          convert_powerpoint_with_office)
+                _with_one_retry(office, source, target_pdf)
                 return
             except Exception as exc:
                 target_pdf.unlink(missing_ok=True)

@@ -76,13 +76,26 @@ The lock button saves a copy of the current document protected with AES-256. Typ
 password twice; a forgotten password cannot be recovered. Ordinary Save, Extract and
 Save compressed write unprotected files, even if the source was protected.
 
+File > Remove password saves the protected PDF you opened back over itself without a
+password, after asking. Save never does this silently: for a protected PDF it asks
+where to save.
+
 ## Open files from the system
 
 PDFs and images can be opened with LMPT! from Finder (Open With) or Explorer (Open
 with), by dropping them on the application icon, or as command-line arguments
-(`python -m lmmt report.pdf`). LMPT! never makes itself the default viewer. On macOS
+(`python -m lmmt report.pdf`). LMPT! never makes itself the default viewer by itself:
+Windows lets only you choose it. The installer's last page offers to open the right
+Settings page, and File > Make LMPT! the default PDF app opens it later. On macOS
 opened files are added to the running window; on Windows each launch opens a new
 window.
+
+## Contents
+
+PDFs with bookmarks (headings) show them in the Contents pane on the right, which
+opens by itself the first time. Click a heading to go to its page; the list button
+on the tool rail shows or hides the pane. Bookmarks are kept when you save, except
+ones that point to deleted pages.
 
 ## Edit
 

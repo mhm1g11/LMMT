@@ -54,9 +54,10 @@ class ContextToolbar(QWidget):
         self.field_name.setToolTip("Field name")
         self.field_name.setPlaceholderText("Field name")
         self.field_options = QLineEdit()
-        self.field_options.setFixedWidth(170)
-        self.field_options.setToolTip("Drop-down choices, separated by commas")
-        self.field_options.setPlaceholderText("Choices, separated by commas")
+        self.field_options.setMinimumWidth(240)
+        self.field_options.setToolTip("Drop-down choices, separated by commas, "
+                                      "for example: Yes, No, Maybe")
+        self.field_options.setPlaceholderText("Choices: Yes, No, Maybe")
         field.addWidget(self.field_type)
         self._divider(field)
         field.addWidget(self.field_name)
@@ -123,6 +124,8 @@ class ContextToolbar(QWidget):
     def show_fields_toggle(self, visible, checked):
         self.loading, was = True, self.loading
         self.fields_toggle.setChecked(checked)
+        # Say what a click does next: finish editing and fill in, or start editing.
+        self.fields_toggle.setText("Done editing fields" if checked else "Edit fields")
         self.loading = was
         self.fields_toggle.setVisible(visible)
         self.fields_divider.setVisible(visible and self.field_group.isVisibleTo(self))

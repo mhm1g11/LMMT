@@ -72,6 +72,8 @@ def export_pdf(document, destination, page_ids=None, protected_paths=(), passwor
             store_document_settings(writer, document)
             from lmmt.export.forms import rebuild_form
             rebuild_form(writer, outputs, readers, document, added)
+            from lmmt.export.outline import copy_outlines
+            copy_outlines(writer, outputs, readers)
             if password is not None:
                 writer.encrypt(password, algorithm="AES-256")
             with NamedTemporaryFile(dir=destination.parent, prefix=".lmmt-", suffix=".pdf",
