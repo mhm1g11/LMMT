@@ -32,6 +32,7 @@ class ConverterSetupTests(unittest.TestCase):
             run.assert_not_called()
             self.assertFalse(converter_setup.install_path().exists())
 
+    @unittest.skipUnless(sys.platform == "darwin", "Mac only")
     def test_cancel_stops_the_download(self):
         import subprocess
         real = subprocess.Popen
@@ -58,6 +59,7 @@ class ConverterSetupTests(unittest.TestCase):
             self.assertEqual(legacy.find_libreoffice(), str(soffice))
 
 
+@unittest.skipUnless(sys.platform == "darwin", "The converter download is offered on Mac only")
 class OfferTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
