@@ -99,14 +99,32 @@ class WindowTests(unittest.TestCase):
         w = self.w
         self.open(write_outline_pdf(self.root / "book.pdf"))
         self.wait(lambda: w.contents.topLevelItemCount() == 2)
-        self.assertTrue(w.contents.isVisibleTo(w))
-        self.assertTrue(w.rail_actions["contents"].isChecked())
+        self.assertTrue(w.contents_panel.isHidden())  # Collapsed until asked for.
+        self.assertTrue(w.contents_button.isEnabled())
+        w.contents_button.click()
+        self.assertTrue(w.contents_panel.isVisibleTo(w))
         chapter = w.contents.topLevelItem(0)
         self.assertEqual((chapter.text(0), chapter.child(0).text(0)), ("Chapter 1", "Section 1.1"))
+        self.assertTrue(chapter.isExpanded())
+        self.assertEqual(chapter.child(0).text(1), "2")  # Page number.
         w._contents_clicked(w.contents.topLevelItem(1))
         self.wait(lambda: w.thumbnails.currentRow() == 2)
-        w.toggle_contents()
-        self.assertTrue(w.contents.isHidden())
+        # The pages move with the jump at once, not on the next scroll.
+        self.assertEqual(w.scroll.widget().y(), -w.scroll.verticalScrollBar().value())
+        w.contents_button.click()
+        self.assertTrue(w.contents_panel.isHidden())
+
+    def test_merged_documents_each_get_a_heading_holding_their_own(self):
+        w = self.w
+        self.open(write_outline_pdf(self.root / "first.pdf"))
+        from form_fixtures import write_form_pdf
+        w.import_files([str(write_form_pdf(self.root / "second.pdf"))])
+        self.wait(lambda: w.contents.topLevelItemCount() == 2 and len(w.document.pages) == 4)
+        first, second = w.contents.topLevelItem(0), w.contents.topLevelItem(1)
+        self.assertEqual((first.text(0), first.text(1)), ("first", "1"))
+        self.assertEqual([first.child(i).text(0) for i in range(first.childCount())],
+                         ["Chapter 1", "Chapter 2"])
+        self.assertEqual((second.text(0), second.text(1), second.childCount()), ("second", "4", 0))
 
     def test_remove_password_saves_the_opened_file_without_one(self):
         from pypdf import PdfReader
@@ -122,31 +140,44 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(w.home_path, locked.resolve())
         self.assertEqual(len(PdfReader(locked).pages), 3)
 
+    def drag_note(self, start_offset, distance):
+        from PySide6.QtTest import QTest
+        w = self.w
+        element = w.document.pages[0].annotations[-1]
+        item = w.preview.elements[element.id]
+        self.assertIsNotNone(item.editor)
+        view = w.preview
+        start = view.mapFromScene(item.mapToScene(start_offset))
+        end = start + __import__("PySide6.QtCore", fromlist=["QPoint"]).QPoint(distance, 0)
+        QTest.mousePress(view.viewport(), Qt.MouseButton.LeftButton, pos=start)
+        for step in range(1, 6):
+            QTest.mouseMove(view.viewport(), start + (end-start)*step/5)
+        QTest.mouseRelease(view.viewport(), Qt.MouseButton.LeftButton, pos=end)
+        self.app.processEvents()
+        return element
+
+    def test_a_new_post_it_can_be_dragged_straight_away_and_typing_continues(self):
+        from lmmt.editing.elements import element_data
+        w = self.w
+        self.open(write_outline_pdf(self.root / "book.pdf"))
+        w.set_edit_mode("note")
+        element = self.drag_note(QPointF(60, 60), 60)
+        before = element_data(element)["x"]
+        self.wait(lambda: element_data(next(a for a in w.document.pages[0].annotations
+                                            if a.id == element.id))["x"] > before+10)
+        item = w.preview.elements[element.id]
+        self.assertIsNotNone(item.editor)  # Still typing.
+        from PySide6.QtTest import QTest
+        QTest.keyClicks(w.preview.viewport(), "Hi")
+        self.assertEqual(item.editor.toPlainText(), "Hi")
+
     def test_a_text_box_moves_by_its_frame_while_typing(self):
         from lmmt.editing.elements import element_data
         w = self.w
         self.open(write_outline_pdf(self.root / "book.pdf"))
         w.set_edit_mode("text")
-        element = w.document.pages[0].annotations[-1]
-        item = w.preview.elements[element.id]
-        self.assertIsNotNone(item.editor)
+        element = self.drag_note(QPointF(1.5, 30), 50)
         before = element_data(element)["x"]
-        from PySide6.QtWidgets import QGraphicsSceneMouseEvent
-        from PySide6.QtCore import QEvent
-
-        def send(kind, local):
-            event = QGraphicsSceneMouseEvent(kind)
-            event.setButton(Qt.MouseButton.LeftButton)
-            event.setButtons(Qt.MouseButton.LeftButton)
-            event.setPos(local)
-            event.setScenePos(item.mapToScene(local))
-            getattr(item, {QEvent.Type.GraphicsSceneMousePress: "mousePressEvent",
-                           QEvent.Type.GraphicsSceneMouseMove: "mouseMoveEvent",
-                           QEvent.Type.GraphicsSceneMouseRelease: "mouseReleaseEvent"}[kind])(event)
-        edge = QPointF(1, 20)
-        send(QEvent.Type.GraphicsSceneMousePress, edge)
-        send(QEvent.Type.GraphicsSceneMouseMove, edge + QPointF(30, 0))
-        send(QEvent.Type.GraphicsSceneMouseRelease, edge + QPointF(30, 0))
         self.wait(lambda: element_data(next(a for a in w.document.pages[0].annotations
-                                            if a.id == element.id))["x"] > before+20)
-        self.assertIsNotNone(w.preview.elements[element.id].editor)  # Still typing.
+                                            if a.id == element.id))["x"] > before+10)
+        self.assertIsNotNone(w.preview.elements[element.id].editor)

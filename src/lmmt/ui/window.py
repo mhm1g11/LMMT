@@ -184,6 +184,14 @@ class MainWindow(QMainWindow):
         controls.addStretch(1)
         self.page_counter.go_to.connect(self._go_to_row)
         self.find_button.clicked.connect(lambda checked: self.open_find() if checked else self.close_find())
+        self.contents_button = QToolButton()
+        self.contents_button.setIcon(icon("list-tree"))
+        self.contents_button.setIconSize(QSize(18, 18))
+        self.contents_button.setCheckable(True)
+        self.contents_button.setToolTip("Show or hide the contents (headings and documents)")
+        self.contents_button.setAccessibleName("Contents")
+        self.contents_button.clicked.connect(lambda checked: self.toggle_contents(checked))
+        controls.addWidget(self.contents_button)
         self.zoom = QComboBox()
         self.zoom.addItems(["Fit page", "50%", "75%", "100%", "125%", "150%", "200%"])
         self.zoom.setToolTip("Zoom / fit to page")
@@ -211,17 +219,34 @@ class MainWindow(QMainWindow):
         self.scroll.zoom_step.connect(self._wheel_zoom)
         layout.addWidget(self.scroll)
         self.splitter.addWidget(right)
-        from PySide6.QtWidgets import QTreeWidget
+        from PySide6.QtWidgets import QTreeWidget, QHeaderView
+        self.contents_panel = QWidget()
+        self.contents_panel.setObjectName("contentsPanel")
+        self.contents_panel.setMinimumWidth(180)
+        panel = QVBoxLayout(self.contents_panel)
+        panel.setContentsMargins(0, 0, 0, 0)
+        panel.setSpacing(0)
+        title = QLabel("CONTENTS")
+        title.setObjectName("contentsTitle")
+        panel.addWidget(title)
         self.contents = QTreeWidget()
-        self.contents.setHeaderLabel("Contents")
-        self.contents.setMinimumWidth(170)
+        self.contents.setObjectName("contents")
+        self.contents.setColumnCount(2)
+        self.contents.setHeaderHidden(True)
+        self.contents.header().setStretchLastSection(False)
+        self.contents.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.contents.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.contents.setIndentation(14)
+        self.contents.setAnimated(True)
+        self.contents.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.contents.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.contents.setAccessibleName("Contents")
         self.contents.itemClicked.connect(self._contents_clicked)
         self.contents.itemActivated.connect(self._contents_clicked)
-        self.contents.hide()
+        panel.addWidget(self.contents, 1)
+        self.contents_panel.hide()  # Collapsed until opened with the Contents button.
         self.contents_key = None
-        self.contents_offered = False  # Shown by itself once, when headings first appear.
-        self.splitter.addWidget(self.contents)
+        self.splitter.addWidget(self.contents_panel)
         self.splitter.setSizes([250, 140, 840, 230])
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 0)
@@ -300,6 +325,7 @@ class MainWindow(QMainWindow):
         theme.apply_mode(QApplication.instance(), mode)
         self.setStyleSheet(window_style())
         self.context.refresh_theme()
+        self.contents_key = None  # Rebuild the contents in the new colours.
         for widget in (self.rail, self.thumbnails.viewport(), self.scroll.empty_logo):
             widget.update()
         for action in self.rail_actions.values():
@@ -430,7 +456,6 @@ class MainWindow(QMainWindow):
         self.rail_actions = {}
         definitions = [
             ("import", "folder-input", "Import - show / hide source files", self.toggle_sources),
-            ("contents", "list-tree", "Contents - show / hide the PDF's headings", self.toggle_contents),
             None,
             ("text", "type", "Add text", lambda: self.set_edit_mode("text")),
             ("note", "sticky-note", "Add post-it note", lambda: self.set_edit_mode("note")),
@@ -458,7 +483,7 @@ class MainWindow(QMainWindow):
             action.setToolTip(tooltip)
             action.setObjectName("tool_"+key)
             action.setEnabled(callback is not None)
-            if key in ("import", "contents", "text", "note", "field", "image", "signature", "highlight", "draw"):
+            if key in ("import", "text", "note", "field", "image", "signature", "highlight", "draw"):
                 action.setCheckable(True)
                 action.setChecked(key == "import")
             if callback:
@@ -470,65 +495,74 @@ class MainWindow(QMainWindow):
         self.save_button = self.rail.widgetForAction(self.rail_actions["save"])
 
     def toggle_contents(self, visible=None):
-        visible = self.contents.isHidden() if visible is None else visible
-        self.contents.setVisible(visible)
-        self.rail_actions["contents"].setChecked(visible)
+        visible = self.contents_panel.isHidden() if visible is None else bool(visible)
+        self.contents_panel.setVisible(visible)
+        self.contents_button.setChecked(visible)
         if visible:
             sizes = self.splitter.sizes()
-            if sizes[3] < 170:
-                sizes[2] = max(300, sizes[2]-230)
-                sizes[3] = 230
+            if sizes[3] < 180:
+                sizes[2] = max(300, sizes[2]-240)
+                sizes[3] = 240
                 self.splitter.setSizes(sizes)
         self._request_preview()
 
     def _refresh_contents(self):
-        """List the bookmarks of every PDF in the document, pointing at the pages kept."""
-        key = (tuple(s.id for s in self.document.sources),
+        """Headings of every PDF in the document. With several documents, each one is a
+        heading of its own (jumping to its first page) holding its own headings."""
+        key = (tuple((s.id, s.original_path.name) for s in self.document.sources),
                tuple((p.id, p.source_id, p.source_page_index) for p in self.document.pages))
         if key == self.contents_key:
             return
         self.contents_key = key
+        from PySide6.QtGui import QColor, QFont
         from PySide6.QtWidgets import QTreeWidgetItem
         from lmmt.rendering.outline import outline
-        first = {}
-        for page in self.document.pages:
-            first.setdefault((page.source_id, page.source_page_index), page.id)
-        order = []
-        for page in self.document.pages:
+        first, order, opening = {}, [], {}
+        for row, page in enumerate(self.document.pages):
+            first.setdefault((page.source_id, page.source_page_index), (page.id, row))
             if page.source_id not in order:
                 order.append(page.source_id)
+                opening[page.source_id] = (page.id, row)
         sources = {s.id: s for s in self.document.sources}
         groups = [(sources[i], outline(sources[i].pdf_path)) for i in order if i in sources]
-        groups = [(source, entries) for source, entries in groups if entries]
+        several = len(groups) > 1
+
+        def entry(title, target, bold=False):
+            item = QTreeWidgetItem([title, str(target[1]+1) if target else ""])
+            item.setData(0, Qt.ItemDataRole.UserRole, target[0] if target else None)
+            item.setToolTip(0, title)
+            item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            item.setForeground(1, QColor(theme.color("#8c939d")))
+            if bold:
+                font = QFont(item.font(0))
+                font.setBold(True)
+                item.setFont(0, font)
+            if target is None:
+                item.setDisabled(True)  # Its page was deleted.
+            return item
+
         self.contents.clear()
         for source, entries in groups:
-            parent_stack = []
             root = None
-            if len(groups) > 1:
-                root = QTreeWidgetItem([source.original_path.name])
+            if several:
+                root = entry(source.original_path.stem, opening.get(source.id), bold=True)
                 self.contents.addTopLevelItem(root)
-                root.setExpanded(True)
+            stack = []
             for level, title, index in entries:
-                item = QTreeWidgetItem([title])
-                page_id = first.get((source.id, index)) if index is not None else None
-                item.setData(0, Qt.ItemDataRole.UserRole, page_id)
-                item.setToolTip(0, title)
-                if page_id is None:
-                    item.setDisabled(True)  # Its page was deleted.
-                del parent_stack[level:]
-                parent = parent_stack[-1] if parent_stack else root
+                item = entry(title, first.get((source.id, index)) if index is not None else None,
+                             bold=not several and level == 0)
+                del stack[level:]
+                parent = stack[-1] if stack else root
                 if parent is None:
                     self.contents.addTopLevelItem(item)
                 else:
                     parent.addChild(item)
-                parent_stack.append(item)
-        self.rail_actions["contents"].setEnabled(bool(groups))
-        if not groups:
-            if not self.contents.isHidden():
-                self.toggle_contents(False)
-        elif not self.contents_offered:
-            self.contents_offered = True
-            self.toggle_contents(True)
+                stack.append(item)
+        self.contents.expandAll()
+        has_contents = several or any(entries for _, entries in groups)
+        self.contents_button.setEnabled(has_contents)
+        if not has_contents and not self.contents_panel.isHidden():
+            self.toggle_contents(False)
 
     def _contents_clicked(self, item, column=0):
         page_id = item.data(0, Qt.ItemDataRole.UserRole)

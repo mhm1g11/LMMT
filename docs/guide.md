@@ -92,10 +92,11 @@ window.
 
 ## Contents
 
-PDFs with bookmarks (headings) show them in the Contents pane on the right, which
-opens by itself the first time. Click a heading to go to its page; the list button
-on the tool rail shows or hides the pane. Bookmarks are kept when you save, except
-ones that point to deleted pages.
+The Contents button next to the zoom menu opens a pane on the right listing the PDF's
+bookmarks (headings), fully expanded, with their page numbers. When several documents
+are combined, each one is listed by name with its own headings beneath it. Click an
+entry to go to its page. Bookmarks are kept when you save, except ones that point to
+deleted pages.
 
 ## Edit
 

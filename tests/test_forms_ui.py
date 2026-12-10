@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from form_fixtures import write_form_pdf
 from lmmt.ui.forms import TickItem
@@ -88,11 +88,13 @@ class FormFillingTests(unittest.TestCase):
         self.click(radios[1])
         self.wait(lambda: self.values().get("size") == "/L")
         self.assertEqual([r.checked() for r in radios], [False, True])
+        from lmmt.ui.forms import ChoiceItem
         colour = self.widget("colour")
-        self.assertIsInstance(colour, QComboBox)
-        self.assertEqual(colour.currentText(), "Red")
-        colour.activated.emit(1)
+        self.assertIsInstance(colour, ChoiceItem)
+        self.assertEqual(colour.label(), "Red")
+        colour.choose("Green")
         self.wait(lambda: self.values().get("colour") == "Green")
+        self.assertEqual(colour.label(), "Green")
 
     def test_filled_values_reach_the_saved_pdf(self):
         from pypdf import PdfReader

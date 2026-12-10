@@ -47,6 +47,55 @@ class TextEditor(QGraphicsTextItem):
         if event.reason() in self.DELIBERATE:
             self.finished.emit(False)
 
+    # The box moves while it is being typed in: drag it anywhere that is not text
+    # (all of a new, empty note), or by its frame. Dragging over text selects text.
+    drag = None  # (press point in the scene, box position) while a drag may move the box.
+    moved = False
+
+    def _moves_here(self, pos):
+        box = self.parentItem()
+        if box is None:
+            return False
+        if not self.toPlainText().strip() or box.on_edge(box.mapFromItem(self, pos)):
+            return True
+        return self.document().documentLayout().hitTest(pos, Qt.HitTestAccuracy.ExactHit) < 0
+
+    def hoverMoveEvent(self, event):
+        self.setCursor(Qt.CursorShape.SizeAllCursor if self._moves_here(event.pos())
+                       else Qt.CursorShape.IBeamCursor)
+        super().hoverMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        self.moved = False
+        box = self.parentItem()
+        self.drag = ((event.scenePos(), box.pos()) if event.button() == Qt.MouseButton.LeftButton
+                     and self._moves_here(event.pos()) else None)
+        super().mousePressEvent(event)  # A click still places the caret.
+
+    def mouseMoveEvent(self, event):
+        if self.drag is None:
+            super().mouseMoveEvent(event)
+            return
+        start, position = self.drag
+        box = self.parentItem()
+        layer = box.parentItem()
+        now, then = layer.mapFromScene(event.scenePos()), layer.mapFromScene(start)
+        view = box.canvas.transform().m11() or 1
+        if not self.moved and (now-then).manhattanLength()*view < 4:
+            return  # A small wobble while clicking is not a move.
+        self.moved = True
+        box.setPos(position + now - then)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        drag, self.drag = self.drag, None
+        if drag is not None and self.moved:
+            event.accept()
+            self.parentItem().commit_geometry(drag[1])
+            self.setFocus()
+            return
+        super().mouseReleaseEvent(event)
+
 
 class ElementItem(QGraphicsObject):
     def __init__(self, annotation, canvas, parent):
@@ -83,6 +132,7 @@ class ElementItem(QGraphicsObject):
         editor.setPos(padding, padding)
         editor.cover = QRectF(-padding*64, -padding*64, data["width"]*64, data["height"]*64)
         editor.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
+        editor.setAcceptHoverEvents(True)
         editor.finished.connect(self.canvas.finish_editing)
         self.editor = editor
         cursor = editor.textCursor()
@@ -222,6 +272,15 @@ class ElementItem(QGraphicsObject):
             page_id, element_id = self.canvas.page_id, self.annotation.id
             changes = dict(x=after[0], y=-after[1], width=after[2], height=after[3])
             QTimer.singleShot(0, lambda: self.canvas.changed.emit(page_id, element_id, changes))
+
+    def commit_geometry(self, start):
+        """Record a move made while typing, once the mouse event has unwound."""
+        if self.pos() == start:
+            return
+        from PySide6.QtCore import QTimer
+        page_id, element_id = self.canvas.page_id, self.annotation.id
+        changes = dict(x=self.pos().x(), y=-self.pos().y())
+        QTimer.singleShot(0, lambda: self.canvas.changed.emit(page_id, element_id, changes))
 
     def mouseDoubleClickEvent(self, event):
         if self.annotation.kind == "text":
