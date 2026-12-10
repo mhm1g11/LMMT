@@ -119,7 +119,8 @@ class WindowTests(unittest.TestCase):
         self.open(write_outline_pdf(self.root / "first.pdf"))
         from form_fixtures import write_form_pdf
         w.import_files([str(write_form_pdf(self.root / "second.pdf"))])
-        self.wait(lambda: w.contents.topLevelItemCount() == 2 and len(w.document.pages) == 4)
+        self.wait(lambda: len(w.document.pages) == 4 and w.contents.topLevelItemCount() == 2
+                  and w.contents.topLevelItem(0).text(0) == "first")
         first, second = w.contents.topLevelItem(0), w.contents.topLevelItem(1)
         self.assertEqual((first.text(0), first.text(1)), ("first", "1"))
         self.assertEqual([first.child(i).text(0) for i in range(first.childCount())],
