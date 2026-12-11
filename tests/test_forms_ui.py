@@ -176,6 +176,17 @@ class EditFieldsTests(FormFillingTests):
         self.wait(lambda: w.document.pages[0].hidden_fields == ()
                   and not w.document.pages[0].annotations)
 
+    def test_done_editing_saves_choices_typed_without_enter(self):
+        from lmmt.editing.elements import element_data
+        w = self.w
+        w.set_edit_mode("field")
+        w.context.field_type.setCurrentIndex(w.context.field_type.findData("choice"))
+        w.context.field_options.setText("Red, Green")  # No Enter, no focus change.
+        w.context.fields_toggle.click()
+        self.wait(lambda: not w.fields_editable)
+        self.assertEqual(element_data(w.document.pages[0].annotations[-1])["options"],
+                         ["Red", "Green"])
+
     def test_a_new_field_turns_editing_on_and_can_be_filled_before_saving(self):
         from lmmt.editing.elements import element_data
         w = self.w

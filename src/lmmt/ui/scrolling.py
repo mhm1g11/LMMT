@@ -83,6 +83,10 @@ class DocumentScroll(QScrollArea):
         index = self.index(anchor)
         if index is not None:
             self.verticalScrollBar().setValue(self.positions[index]+offset)
+        # The scroll bar's signals are blocked here, and the scroll area moves the pages
+        # only through them: move the pages to match, or the view stays blank until the
+        # next scroll (seen after dragging a page far down a long document).
+        self.body.move(-self.horizontalScrollBar().value(), -self.verticalScrollBar().value())
         self.place_slots()
 
     def _place(self, slot, i):

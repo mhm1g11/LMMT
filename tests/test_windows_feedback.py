@@ -114,6 +114,21 @@ class WindowTests(unittest.TestCase):
         w.contents_button.click()
         self.assertTrue(w.contents_panel.isHidden())
 
+    def test_moving_a_page_far_down_keeps_the_view_drawn(self):
+        from pypdf import PdfWriter
+        w = self.w
+        writer = PdfWriter()
+        for _ in range(30):
+            writer.add_blank_page(600, 800)
+        path = self.root / "long.pdf"
+        writer.write(str(path))
+        self.open(path)
+        first = w.document.pages[0].id
+        w.move_page_items([first], 25)
+        self.wait(lambda: w._row_for_id(first) is not None)
+        self.app.processEvents()
+        self.assertEqual(w.scroll.widget().y(), -w.scroll.verticalScrollBar().value())
+
     def test_merged_documents_each_get_a_heading_holding_their_own(self):
         w = self.w
         self.open(write_outline_pdf(self.root / "first.pdf"))
