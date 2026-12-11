@@ -47,6 +47,55 @@ class TextEditor(QGraphicsTextItem):
         if event.reason() in self.DELIBERATE:
             self.finished.emit(False)
 
+    # The box moves while it is being typed in: drag it anywhere that is not text
+    # (all of a new, empty note), or by its frame. Dragging over text selects text.
+    drag = None  # (press point in the scene, box position) while a drag may move the box.
+    moved = False
+
+    def _moves_here(self, pos):
+        box = self.parentItem()
+        if box is None:
+            return False
+        if not self.toPlainText().strip() or box.on_edge(box.mapFromItem(self, pos)):
+            return True
+        return self.document().documentLayout().hitTest(pos, Qt.HitTestAccuracy.ExactHit) < 0
+
+    def hoverMoveEvent(self, event):
+        self.setCursor(Qt.CursorShape.SizeAllCursor if self._moves_here(event.pos())
+                       else Qt.CursorShape.IBeamCursor)
+        super().hoverMoveEvent(event)
+
+    def mousePressEvent(self, event):
+        self.moved = False
+        box = self.parentItem()
+        self.drag = ((event.scenePos(), box.pos()) if event.button() == Qt.MouseButton.LeftButton
+                     and self._moves_here(event.pos()) else None)
+        super().mousePressEvent(event)  # A click still places the caret.
+
+    def mouseMoveEvent(self, event):
+        if self.drag is None:
+            super().mouseMoveEvent(event)
+            return
+        start, position = self.drag
+        box = self.parentItem()
+        layer = box.parentItem()
+        now, then = layer.mapFromScene(event.scenePos()), layer.mapFromScene(start)
+        view = box.canvas.transform().m11() or 1
+        if not self.moved and (now-then).manhattanLength()*view < 4:
+            return  # A small wobble while clicking is not a move.
+        self.moved = True
+        box.setPos(position + now - then)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        drag, self.drag = self.drag, None
+        if drag is not None and self.moved:
+            event.accept()
+            self.parentItem().commit_geometry(drag[1])
+            self.setFocus()
+            return
+        super().mouseReleaseEvent(event)
+
 
 class ElementItem(QGraphicsObject):
     def __init__(self, annotation, canvas, parent):
@@ -68,6 +117,7 @@ class ElementItem(QGraphicsObject):
         self.resizing = False
         self.before = None
         self.editor = None
+        self.edit_drag = None  # (press point in the scene, start position) while typing.
 
     def begin_edit(self, text=None, select_all=False, position=None):
         """Type straight into the box: the shared document keeps the exact page layout."""
@@ -82,6 +132,7 @@ class ElementItem(QGraphicsObject):
         editor.setPos(padding, padding)
         editor.cover = QRectF(-padding*64, -padding*64, data["width"]*64, data["height"]*64)
         editor.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
+        editor.setAcceptHoverEvents(True)
         editor.finished.connect(self.canvas.finish_editing)
         self.editor = editor
         cursor = editor.textCursor()
@@ -138,12 +189,29 @@ class ElementItem(QGraphicsObject):
         size = 8 / max(.05, self.canvas.transform().m11())
         return QRectF(self.data["width"]-size, self.data["height"]-size, size, size)
 
+    def on_edge(self, pos):
+        """True on the frame of the box: while typing, that is where it is moved."""
+        margin = 7 / max(.05, self.canvas.transform().m11())
+        x, y, w, h = pos.x(), pos.y(), self.data["width"], self.data["height"]
+        return min(x, y, w-x, h-y) < margin
+
     def hoverMoveEvent(self, event):
+        if self.editor is not None:
+            self.setCursor(Qt.CursorShape.SizeAllCursor if self.on_edge(event.pos())
+                           else Qt.CursorShape.IBeamCursor)
+            super().hoverMoveEvent(event)
+            return
         self.setCursor(Qt.CursorShape.PointingHandCursor if self.is_markup else Qt.CursorShape.SizeFDiagCursor if self.isSelected()
                        and self.handle_rect().contains(event.pos()) else Qt.CursorShape.SizeAllCursor)
         super().hoverMoveEvent(event)
 
     def mousePressEvent(self, event):
+        if self.editor is not None and self.on_edge(event.pos()):
+            # Dragging the frame moves the box without leaving the text.
+            self.edit_drag = (event.scenePos(), self.pos())
+            self.before = (self.pos().x(), self.pos().y(), self.data["width"], self.data["height"])
+            event.accept()
+            return
         if self.editor is not None:
             # A click on the sheet outside the (short) text area still means "type here":
             # keep the keyboard in the editor and put the caret where the click landed.
@@ -165,7 +233,12 @@ class ElementItem(QGraphicsObject):
 
     def mouseMoveEvent(self, event):
         if self.editor is not None:
-            event.accept()  # The box stays put while its text is being edited.
+            if self.edit_drag is not None:
+                start, position = self.edit_drag
+                offset = self.mapToParent(self.mapFromScene(event.scenePos())) - \
+                    self.mapToParent(self.mapFromScene(start))
+                self.setPos(position + offset)
+            event.accept()  # Elsewhere, the box stays put while its text is edited.
             return
         if self.resizing:
             self.prepareGeometryChange()
@@ -185,8 +258,11 @@ class ElementItem(QGraphicsObject):
     def mouseReleaseEvent(self, event):
         if self.editor is not None:
             event.accept()
-            return
-        if not self.resizing:
+            if self.edit_drag is None:
+                return
+            self.edit_drag = None
+            self.editor.setFocus()
+        elif not self.resizing:
             super().mouseReleaseEvent(event)
         self.resizing = False
         after = (self.pos().x(), self.pos().y(), self.data["width"], self.data["height"])
@@ -196,6 +272,15 @@ class ElementItem(QGraphicsObject):
             page_id, element_id = self.canvas.page_id, self.annotation.id
             changes = dict(x=after[0], y=-after[1], width=after[2], height=after[3])
             QTimer.singleShot(0, lambda: self.canvas.changed.emit(page_id, element_id, changes))
+
+    def commit_geometry(self, start):
+        """Record a move made while typing, once the mouse event has unwound."""
+        if self.pos() == start:
+            return
+        from PySide6.QtCore import QTimer
+        page_id, element_id = self.canvas.page_id, self.annotation.id
+        changes = dict(x=self.pos().x(), y=-self.pos().y())
+        QTimer.singleShot(0, lambda: self.canvas.changed.emit(page_id, element_id, changes))
 
     def mouseDoubleClickEvent(self, event):
         if self.annotation.kind == "text":
@@ -325,10 +410,26 @@ class PageCanvas(QGraphicsView):
                     pass
                 item.editor = None
 
+    def _retire_form_layer(self):
+        """Take the fill-in widgets off the page but delete them only once the current
+        event is over: a drop-down whose own signal led here must not vanish mid-call."""
+        layer, self.form_layer = self.form_layer, None
+        if layer is None:
+            return
+        layer.hide()
+        if layer.scene() is not None:
+            layer.scene().removeItem(layer)
+        retired = getattr(self, "_retired_layers", [])
+        retired.append(layer)
+        self._retired_layers = retired
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: retired.remove(layer) if layer in retired else None)
+
     def clear(self):
         self._drop_editors()
         self.cancel_gesture()
         self.text_map = ()
+        self._retire_form_layer()
         self.scene().clear()
         self.elements = {}
         self.overlay = None
@@ -432,10 +533,7 @@ class PageCanvas(QGraphicsView):
                     {k: v for k, v in data.items() if k != "value"}, sort_keys=True)))
         key = (self.fields_editable, id(self.source_fields), page.hidden_fields, tuple(structure))
         if key != self.form_key or self.form_layer is None and fillable:
-            if self.form_layer is not None:
-                if self.form_layer.scene() is self.scene():
-                    self.scene().removeItem(self.form_layer)
-                self.form_layer = None
+            self._retire_form_layer()
             self.form_key = key
             if fillable:
                 from lmmt.ui.forms import FormLayer

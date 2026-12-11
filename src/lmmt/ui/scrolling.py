@@ -83,6 +83,10 @@ class DocumentScroll(QScrollArea):
         index = self.index(anchor)
         if index is not None:
             self.verticalScrollBar().setValue(self.positions[index]+offset)
+        # The scroll bar's signals are blocked here, and the scroll area moves the pages
+        # only through them: move the pages to match, or the view stays blank until the
+        # next scroll (seen after dragging a page far down a long document).
+        self.body.move(-self.horizontalScrollBar().value(), -self.verticalScrollBar().value())
         self.place_slots()
 
     def _place(self, slot, i):
@@ -174,13 +178,21 @@ class DocumentScroll(QScrollArea):
         index = self.index(page_id)
         if index is not None:
             self.active_id = page_id
-            self.verticalScrollBar().blockSignals(True)
-            self.verticalScrollBar().setValue(self.positions[index]-12)
-            self.verticalScrollBar().blockSignals(False)
+            # Do not block the scroll bar's signals: the scroll area itself listens to them
+            # to move the pages, and without that the view only caught up on the next
+            # scroll. Just keep this jump from reporting a different "visible" page.
+            self._jumping = True
+            try:
+                self.verticalScrollBar().setValue(self.positions[index]-12)
+            finally:
+                self._jumping = False
             self.place_slots()
+            self.viewport().update()
 
     def _scrolled(self):
         self.place_slots()
+        if getattr(self, "_jumping", False):
+            return
         indices = list(self.visible_indices(0))
         if not indices:
             return

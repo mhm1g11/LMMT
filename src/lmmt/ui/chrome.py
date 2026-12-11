@@ -79,6 +79,13 @@ QToolButton:checked { background: #d5e7e9; border-left: 3px solid #075965; }
 QToolButton:disabled { background: transparent; color: #a6a8ad; }
 QListWidget, QScrollArea, QGraphicsView { background: #e9eaec; border: 0; }
 QListWidget::item { padding: 3px; border-radius: 4px; }
+QWidget#contentsPanel { background: #f7f7f8; border-left: 1px solid #e0e2e5; }
+QLabel#contentsTitle { color: #666d76; font-weight: 600; padding: 10px 12px 4px 12px; background: transparent; }
+QTreeWidget#contents { background: transparent; border: 0; padding: 0 6px 6px 6px; outline: 0; }
+QTreeWidget#contents::item { padding: 4px 2px; border-radius: 6px; color: #30343a; }
+QTreeWidget#contents::item:hover { background: #e8e9ec; }
+QTreeWidget#contents::item:selected { background: #d5e7e9; color: #252a31; }
+QTreeWidget#contents::item:disabled { color: #a6a8ad; }
 QListWidget::item:selected { background: #d5e7e9; color: #252a31; }
 QComboBox, QDoubleSpinBox, QSpinBox { background: #fafafa; border: 1px solid #dedfe1;
                                    border-radius: 3px; padding: 3px; }

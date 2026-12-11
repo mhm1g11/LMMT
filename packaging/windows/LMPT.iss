@@ -74,3 +74,6 @@ Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueNa
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppShortName}}"; Flags: nowait postinstall skipifsilent
+; Windows lets only the user choose the default PDF app: open that page in Settings.
+Filename: "{win}\explorer.exe"; Parameters: "ms-settings:defaultapps?registeredAppUser=LMPT"; Description: "Choose {#AppShortName} as the app for PDF files"; Flags: nowait postinstall skipifsilent shellexec; Check: not IsAdminInstallMode
+Filename: "{win}\explorer.exe"; Parameters: "ms-settings:defaultapps?registeredAppMachine=LMPT"; Description: "Choose {#AppShortName} as the app for PDF files"; Flags: nowait postinstall skipifsilent shellexec; Check: IsAdminInstallMode

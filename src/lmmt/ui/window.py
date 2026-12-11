@@ -184,6 +184,14 @@ class MainWindow(QMainWindow):
         controls.addStretch(1)
         self.page_counter.go_to.connect(self._go_to_row)
         self.find_button.clicked.connect(lambda checked: self.open_find() if checked else self.close_find())
+        self.contents_button = QToolButton()
+        self.contents_button.setIcon(icon("list-tree"))
+        self.contents_button.setIconSize(QSize(18, 18))
+        self.contents_button.setCheckable(True)
+        self.contents_button.setToolTip("Show or hide the contents (headings and documents)")
+        self.contents_button.setAccessibleName("Contents")
+        self.contents_button.clicked.connect(lambda checked: self.toggle_contents(checked))
+        controls.addWidget(self.contents_button)
         self.zoom = QComboBox()
         self.zoom.addItems(["Fit page", "50%", "75%", "100%", "125%", "150%", "200%"])
         self.zoom.setToolTip("Zoom / fit to page")
@@ -211,11 +219,40 @@ class MainWindow(QMainWindow):
         self.scroll.zoom_step.connect(self._wheel_zoom)
         layout.addWidget(self.scroll)
         self.splitter.addWidget(right)
-        self.splitter.setSizes([250, 140, 840])
+        from PySide6.QtWidgets import QTreeWidget, QHeaderView
+        self.contents_panel = QWidget()
+        self.contents_panel.setObjectName("contentsPanel")
+        self.contents_panel.setMinimumWidth(180)
+        panel = QVBoxLayout(self.contents_panel)
+        panel.setContentsMargins(0, 0, 0, 0)
+        panel.setSpacing(0)
+        title = QLabel("CONTENTS")
+        title.setObjectName("contentsTitle")
+        panel.addWidget(title)
+        self.contents = QTreeWidget()
+        self.contents.setObjectName("contents")
+        self.contents.setColumnCount(2)
+        self.contents.setHeaderHidden(True)
+        self.contents.header().setStretchLastSection(False)
+        self.contents.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.contents.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.contents.setIndentation(14)
+        self.contents.setAnimated(True)
+        self.contents.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.contents.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.contents.setAccessibleName("Contents")
+        self.contents.itemClicked.connect(self._contents_clicked)
+        self.contents.itemActivated.connect(self._contents_clicked)
+        panel.addWidget(self.contents, 1)
+        self.contents_panel.hide()  # Collapsed until opened with the Contents button.
+        self.contents_key = None
+        self.splitter.addWidget(self.contents_panel)
+        self.splitter.setSizes([250, 140, 840, 230])
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setStretchFactor(2, 1)
-        for i in range(3):
+        self.splitter.setStretchFactor(3, 0)
+        for i in range(4):
             self.splitter.setCollapsible(i, False)
         self._source_width = 250
         self._build_icon_rail()
@@ -246,6 +283,16 @@ class MainWindow(QMainWindow):
             item = files.addAction(text)
             item.setShortcut(shortcut)
             item.triggered.connect(callback)
+        files.addSeparator()
+        files.addAction("Save with password...").triggered.connect(self.save_protected_pdf)
+        self.remove_password_action = files.addAction("Remove password...")
+        self.remove_password_action.triggered.connect(self.remove_password)
+        files.aboutToShow.connect(lambda: self.remove_password_action.setEnabled(
+            self._protected_original() is not None))
+        if sys.platform == "win32":
+            files.addSeparator()
+            files.addAction("Make LMPT! the default PDF app...").triggered.connect(
+                self.choose_default_app)
         appearance = self.menuBar().addMenu("&View").addMenu("Appearance")
         group = QActionGroup(self)
         self.appearance_actions = {}
@@ -278,6 +325,7 @@ class MainWindow(QMainWindow):
         theme.apply_mode(QApplication.instance(), mode)
         self.setStyleSheet(window_style())
         self.context.refresh_theme()
+        self.contents_key = None  # Rebuild the contents in the new colours.
         for widget in (self.rail, self.thumbnails.viewport(), self.scroll.empty_logo):
             widget.update()
         for action in self.rail_actions.values():
@@ -445,6 +493,83 @@ class MainWindow(QMainWindow):
             self.rail.widgetForAction(action).setFixedSize(34, 34)
         self.mode_buttons = {key: self.rail_actions[key] for key in ("text", "note", "field", "image", "signature", "highlight", "draw")}
         self.save_button = self.rail.widgetForAction(self.rail_actions["save"])
+
+    def toggle_contents(self, visible=None):
+        visible = self.contents_panel.isHidden() if visible is None else bool(visible)
+        self.contents_panel.setVisible(visible)
+        self.contents_button.setChecked(visible)
+        if visible:
+            sizes = self.splitter.sizes()
+            if sizes[3] < 180:
+                sizes[2] = max(300, sizes[2]-240)
+                sizes[3] = 240
+                self.splitter.setSizes(sizes)
+        self._request_preview()
+
+    def _refresh_contents(self):
+        """Headings of every PDF in the document. With several documents, each one is a
+        heading of its own (jumping to its first page) holding its own headings."""
+        key = (tuple((s.id, s.original_path.name) for s in self.document.sources),
+               tuple((p.id, p.source_id, p.source_page_index) for p in self.document.pages))
+        if key == self.contents_key:
+            return
+        self.contents_key = key
+        from PySide6.QtGui import QColor, QFont
+        from PySide6.QtWidgets import QTreeWidgetItem
+        from lmmt.rendering.outline import outline
+        first, order, opening = {}, [], {}
+        for row, page in enumerate(self.document.pages):
+            first.setdefault((page.source_id, page.source_page_index), (page.id, row))
+            if page.source_id not in order:
+                order.append(page.source_id)
+                opening[page.source_id] = (page.id, row)
+        sources = {s.id: s for s in self.document.sources}
+        groups = [(sources[i], outline(sources[i].pdf_path)) for i in order if i in sources]
+        several = len(groups) > 1
+
+        def entry(title, target, bold=False):
+            item = QTreeWidgetItem([title, str(target[1]+1) if target else ""])
+            item.setData(0, Qt.ItemDataRole.UserRole, target[0] if target else None)
+            item.setToolTip(0, title)
+            item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            item.setForeground(1, QColor(theme.color("#8c939d")))
+            if bold:
+                font = QFont(item.font(0))
+                font.setBold(True)
+                item.setFont(0, font)
+            if target is None:
+                item.setDisabled(True)  # Its page was deleted.
+            return item
+
+        self.contents.clear()
+        for source, entries in groups:
+            root = None
+            if several:
+                root = entry(source.original_path.stem, opening.get(source.id), bold=True)
+                self.contents.addTopLevelItem(root)
+            stack = []
+            for level, title, index in entries:
+                item = entry(title, first.get((source.id, index)) if index is not None else None,
+                             bold=not several and level == 0)
+                del stack[level:]
+                parent = stack[-1] if stack else root
+                if parent is None:
+                    self.contents.addTopLevelItem(item)
+                else:
+                    parent.addChild(item)
+                stack.append(item)
+        self.contents.expandAll()
+        has_contents = several or any(entries for _, entries in groups)
+        self.contents_button.setEnabled(has_contents)
+        if not has_contents and not self.contents_panel.isHidden():
+            self.toggle_contents(False)
+
+    def _contents_clicked(self, item, column=0):
+        page_id = item.data(0, Qt.ItemDataRole.UserRole)
+        row = self._row_for_id(page_id) if page_id else None
+        if row is not None:
+            self._go_to_row(row)
+            self.scroll.go_to(page_id)
 
     def collapse_sources(self):
         """Hide the import pane (used when the system opens PDFs straight into the viewer)."""
@@ -772,6 +897,7 @@ class MainWindow(QMainWindow):
                 self.cleaned = True
                 self.close()
             return
+        self._refresh_contents()
         self._request_preview()
         self._update_controls()
         if self.render_task:
@@ -1315,6 +1441,45 @@ class MainWindow(QMainWindow):
         if path and not path.lower().endswith(".pdf"):
             path += ".pdf"
         return path
+
+    def _protected_original(self):
+        """The opened PDF that had a password, if any (it is still protected on disk)."""
+        locked = self.workspace.encrypted_originals
+        return next((s.original_path for s in self.document.sources
+                     if s.original_path in locked and s.original_path.exists()), None)
+
+    def remove_password(self):
+        original = self._protected_original()
+        if self.export_task or original is None:
+            QMessageBox.information(self, "Remove password",
+                                    "Open a password-protected PDF first. LMPT! asks for its "
+                                    "password, then this saves it without one.")
+            return
+        answer = QMessageBox.question(
+            self, "Remove password?",
+            f"Save \"{original.name}\" without its password?\n\n"
+            "Anyone with the file will then be able to open it.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.workspace.encrypted_originals.discard(original)
+        self.home_path = original  # Save the open document over it, without a password.
+        self.setWindowFilePath(str(original))
+        self.export_to(original)
+
+    def choose_default_app(self):
+        """Windows lets only the user pick the default PDF app; open that settings page."""
+        import winreg
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\LMPT\Capabilities"))
+            scope = "registeredAppUser"
+        except OSError:
+            scope = "registeredAppMachine"
+        QDesktopServices.openUrl(QUrl(f"ms-settings:defaultapps?{scope}=LMPT"))
+        self.statusBar().showMessage("In Settings, choose LMPT! for .pdf files")
 
     def save_protected_pdf(self):
         if self.export_task or not self.document.pages:

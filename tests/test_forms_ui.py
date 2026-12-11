@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from form_fixtures import write_form_pdf
 from lmmt.ui.forms import TickItem
@@ -88,11 +88,13 @@ class FormFillingTests(unittest.TestCase):
         self.click(radios[1])
         self.wait(lambda: self.values().get("size") == "/L")
         self.assertEqual([r.checked() for r in radios], [False, True])
+        from lmmt.ui.forms import ChoiceItem
         colour = self.widget("colour")
-        self.assertIsInstance(colour, QComboBox)
-        self.assertEqual(colour.currentText(), "Red")
-        colour.activated.emit(1)
+        self.assertIsInstance(colour, ChoiceItem)
+        self.assertEqual(colour.label(), "Red")
+        colour.choose("Green")
         self.wait(lambda: self.values().get("colour") == "Green")
+        self.assertEqual(colour.label(), "Green")
 
     def test_filled_values_reach_the_saved_pdf(self):
         from pypdf import PdfReader
@@ -173,6 +175,17 @@ class EditFieldsTests(FormFillingTests):
             w.undo()
         self.wait(lambda: w.document.pages[0].hidden_fields == ()
                   and not w.document.pages[0].annotations)
+
+    def test_done_editing_saves_choices_typed_without_enter(self):
+        from lmmt.editing.elements import element_data
+        w = self.w
+        w.set_edit_mode("field")
+        w.context.field_type.setCurrentIndex(w.context.field_type.findData("choice"))
+        w.context.field_options.setText("Red, Green")  # No Enter, no focus change.
+        w.context.fields_toggle.click()
+        self.wait(lambda: not w.fields_editable)
+        self.assertEqual(element_data(w.document.pages[0].annotations[-1])["options"],
+                         ["Red", "Green"])
 
     def test_a_new_field_turns_editing_on_and_can_be_filled_before_saving(self):
         from lmmt.editing.elements import element_data

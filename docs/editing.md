@@ -11,8 +11,9 @@ part of the source page.
 - **Add text**: the text box appears centred in the currently visible page area and
   you type straight into it. Esc, Ctrl+Enter or clicking elsewhere finishes; Esc on
   a new box you have not typed in takes it away again. Double-click an existing text box to edit it
-  in place. Its contextual toolbar provides font, point size, colour, bold, italic
-  and alignment. Text wraps inside the box, which grows to hold long text.
+  in place. While typing, drag the box's frame to move it. Its contextual toolbar
+  provides font, point size, colour, bold, italic and alignment. Text wraps inside
+  the box, which grows to hold long text.
 - **Add post-it note**: the same, on a soft yellow sticky note with rounded corners.
   Pages that carry notes show a yellow badge with the note count in the thumbnail
   pane. A note is saved as part of the page like any text box.

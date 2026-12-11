@@ -18,6 +18,8 @@ class ContextToolbar(QWidget):
         self.setObjectName("contextToolbar")
         self.loading = False
         self.selection_key = None
+        self.current_field_name = None
+        self.current_field_options = []
         self._text_built = False
         self.setMinimumWidth(0)
         self.setFixedHeight(38)
@@ -54,9 +56,10 @@ class ContextToolbar(QWidget):
         self.field_name.setToolTip("Field name")
         self.field_name.setPlaceholderText("Field name")
         self.field_options = QLineEdit()
-        self.field_options.setFixedWidth(170)
-        self.field_options.setToolTip("Drop-down choices, separated by commas")
-        self.field_options.setPlaceholderText("Choices, separated by commas")
+        self.field_options.setMinimumWidth(240)
+        self.field_options.setToolTip("Drop-down choices, separated by commas, "
+                                      "for example: Yes, No, Maybe")
+        self.field_options.setPlaceholderText("Choices: Yes, No, Maybe")
         field.addWidget(self.field_type)
         self._divider(field)
         field.addWidget(self.field_name)
@@ -75,6 +78,9 @@ class ContextToolbar(QWidget):
         self.fields_toggle.setToolTip("On: move, resize, rename or delete form fields. "
                                       "Off: fill them in.")
         self.fields_toggle.setAccessibleName("Edit fields")
+        # The button takes no keyboard focus, so a half-typed name or list of choices
+        # would never be confirmed: save it before the mode changes.
+        self.fields_toggle.pressed.connect(self.commit_pending)
         self.fields_toggle.toggled.connect(
             lambda on: None if self.loading else self.fields_mode_changed.emit(on))
         layout.addWidget(self.fields_toggle)
@@ -123,6 +129,8 @@ class ContextToolbar(QWidget):
     def show_fields_toggle(self, visible, checked):
         self.loading, was = True, self.loading
         self.fields_toggle.setChecked(checked)
+        # Say what a click does next: finish editing and fill in, or start editing.
+        self.fields_toggle.setText("Done editing fields" if checked else "Edit fields")
         self.loading = was
         self.fields_toggle.setVisible(visible)
         self.fields_divider.setVisible(visible and self.field_group.isVisibleTo(self))
@@ -227,8 +235,18 @@ class ContextToolbar(QWidget):
             self.current_field_name = name
             self.emit_change(name=name)
 
+    def commit_pending(self):
+        """Save field settings still being typed (Enter not pressed yet)."""
+        if self.loading or not self.selection_key or not self.field_group.isVisibleTo(self):
+            return
+        self._field_name_changed()
+        options = [o.strip() for o in self.field_options.text().split(",") if o.strip()]
+        if options != self.current_field_options:
+            self._field_options_changed()
+
     def _field_options_changed(self):
         options = [o.strip() for o in self.field_options.text().split(",") if o.strip()]
+        self.current_field_options = options
         self.emit_change(options=options)
 
     def emit_change(self,**changes):
@@ -290,6 +308,7 @@ class ContextToolbar(QWidget):
             kind_value = "multiline" if data["field_type"] == "text" and data.get("multiline") else data["field_type"]
             self.field_type.setCurrentIndex(self.field_type.findData(kind_value))
             self.current_field_name = data["name"]
+            self.current_field_options = list(data.get("options",[]))
             if not self.field_name.hasFocus():
                 self.field_name.setText(data["name"])
             if not self.field_options.hasFocus():

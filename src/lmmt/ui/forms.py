@@ -1,7 +1,7 @@
 """Fillable PDF fields drawn over the page: type, tick and choose in place."""
 from PySide6.QtCore import QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPen, QTransform
-from PySide6.QtWidgets import (QComboBox, QGraphicsObject, QGraphicsProxyWidget,
+from PySide6.QtWidgets import (QGraphicsObject, QGraphicsProxyWidget,
                                QGraphicsRectItem, QLineEdit, QPlainTextEdit)
 
 FIELD_FILL = QColor(219, 233, 255)  # The familiar pale blue of fillable fields.
@@ -89,6 +89,75 @@ class TickItem(QGraphicsObject):
         self.layer.notifier.changed.emit(self.field["name"], value)
 
 
+class ChoiceItem(QGraphicsObject):
+    """A drop-down drawn on the page; clicking opens a real menu of its choices.
+
+    It shows the Document's value itself, so nothing inside a page widget can fall out
+    of step with what is saved (an embedded combo box did, on Windows)."""
+
+    def __init__(self, field, layer, parent):
+        super().__init__(parent)
+        self.field, self.layer = field, layer
+        x0, y0, x1, y1 = field["rect"]
+        self.box = QRectF(0, 0, x1-x0, y1-y0)
+        self.setPos(x0, -y1)
+        self.value = field["value"]
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton if field["read_only"]
+                                     else Qt.MouseButton.LeftButton)
+        self.setToolTip(field["name"])
+
+    def label(self):
+        for value, label in self.field["options"]:
+            if value == self.value:
+                return label
+        return self.value or ""
+
+    def set_value(self, value):
+        if value != self.value:
+            self.value = value
+            self.update()
+
+    def boundingRect(self):
+        return self.box
+
+    def paint(self, painter, option, widget=None):
+        painter.setPen(QPen(FIELD_EDGE, .8))
+        painter.setBrush(QBrush(FIELD_FILL))
+        painter.drawRect(self.box.adjusted(.4, .4, -.4, -.4))
+        font = QFont("Helvetica")
+        font.setPixelSize(max(5, min(14, round(self.box.height()*.6))))
+        painter.setFont(font)
+        painter.setPen(QColor("#1d1d1f"))
+        arrow = min(12., self.box.height())
+        text = self.box.adjusted(3, 0, -arrow-2, 0)
+        painter.drawText(text, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
+                         self.label())
+        painter.drawText(QRectF(self.box.right()-arrow-1, 0, arrow, self.box.height()),
+                         int(Qt.AlignmentFlag.AlignCenter), "\u25be")
+
+    def mousePressEvent(self, event):
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if not self.box.contains(event.pos()):
+            return
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu()
+        for value, label in self.field["options"]:
+            action = menu.addAction(label or " ")
+            action.setCheckable(True)
+            action.setChecked(value == self.value)
+            action.setData(value)
+        chosen = menu.exec(event.screenPos())
+        if chosen is not None:
+            self.choose(chosen.data())
+
+    def choose(self, value):
+        self.set_value(value)
+        self.layer.notifier.changed.emit(self.field["name"], value)
+
+
 class FormLayer(QGraphicsRectItem):
     """All fields of one page, in raw PDF units; values come from the Document."""
 
@@ -128,17 +197,7 @@ class FormLayer(QGraphicsRectItem):
         if field["kind"] in ("check", "radio"):
             return TickItem(field, self, self)
         if field["kind"] == "choice":
-            combo = QComboBox()
-            for value, label in field["options"]:
-                combo.addItem(label, value)
-            combo.setStyleSheet("QComboBox { padding: 0 2px; background: rgb(219,233,255);"
-                                " border: 1px solid rgb(120,150,200); }"
-                                "QComboBox::drop-down { width: 10px; border: none; }")
-            font = QFont("Helvetica")
-            font.setPixelSize(max(5, min(14, round(height*.6))))
-            combo.setFont(font)
-            combo.activated.connect(lambda index, c=combo: changed.emit(name, c.itemData(index)))
-            return self._proxy(field, combo)
+            return ChoiceItem(field, self, self)
         if field["multiline"]:
             edit = MultilineField()
             self._style(edit, 16)
@@ -163,19 +222,12 @@ class FormLayer(QGraphicsRectItem):
         before, self.shown = self.shown or {}, dict(values)
         for field, item in self.items:
             name = field["name"]
-            if (not isinstance(item, TickItem) and item.hasFocus()
+            if (not isinstance(item, (TickItem, ChoiceItem)) and item.hasFocus()
                     and before.get(name) == values.get(name)):
                 continue  # Unchanged in the Document: keep what is being typed.
             value = values.get(field["name"], field["value"])
-            if isinstance(item, TickItem):
+            if isinstance(item, (TickItem, ChoiceItem)):
                 item.set_value(value)
-            elif isinstance(item, QComboBox):
-                index = item.findData(value)
-                if index < 0 and value:
-                    item.addItem(value, value)
-                    index = item.count()-1
-                if index != item.currentIndex():
-                    item.setCurrentIndex(index)
             elif isinstance(item, QLineEdit):
                 if item.text() != value:
                     item.setText(value)
@@ -184,4 +236,5 @@ class FormLayer(QGraphicsRectItem):
 
     def editing(self):
         """True while a text field holds the keyboard."""
-        return any(not isinstance(item, TickItem) and item.hasFocus() for _, item in self.items)
+        return any(not isinstance(item, (TickItem, ChoiceItem)) and item.hasFocus()
+                   for _, item in self.items)
